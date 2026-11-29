@@ -71,7 +71,7 @@ func TestInspectRetriesAfterFailureAndCallerGivingUp(t *testing.T) {
 	resolver := &Resolver{
 		executable: "yt-dlp", runtimeArg: []string{"--js-runtimes", "node:/usr/bin/node"},
 		run: func(context.Context, string, ...string) ([]byte, error) {
-			if calls.Add(1) <= 2 {
+			if calls.Add(1) <= int32(len(defaultAttempts)) {
 				return nil, errors.New("ERROR: temporary failure")
 			}
 			return []byte(`{"title":"Video"}`), nil
@@ -167,7 +167,7 @@ func TestBotCheckPointsAtSignIn(t *testing.T) {
 		},
 	}
 	_, err := resolver.Resolve(context.Background(), "https://youtu.be/example", 0)
-	if err == nil || !strings.Contains(err.Error(), "Preferences → YouTube") || calls != 2 {
+	if err == nil || !strings.Contains(err.Error(), "Preferences → YouTube") || calls != len(defaultAttempts) {
 		t.Fatalf("signed out: err = %v after %d attempts", err, calls)
 	}
 	resolver.account = Account{Browser: "firefox"}

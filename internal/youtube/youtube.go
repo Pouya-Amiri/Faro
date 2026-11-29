@@ -261,8 +261,13 @@ type extractAttempt struct {
 	combined bool
 }
 
-// defaultAttempts are the YouTube clients tried in order.
+// defaultAttempts are the YouTube clients tried in order. yt-dlp's own
+// choice of clients comes first: it follows YouTube's changes and is the
+// only one that reaches 1440p and 2160p, while web_embedded serves HLS
+// formats up to 1080p only. The others are fallbacks for when YouTube
+// refuses it.
 var defaultAttempts = []extractAttempt{
+	{remote: true},
 	{client: "youtube:player_client=web_embedded", remote: true},
 	{client: "youtube:player_client=web_safari", remote: true, combined: true},
 }

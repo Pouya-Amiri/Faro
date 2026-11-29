@@ -93,7 +93,7 @@ func TestResolverRetriesWithAlternateYouTubeClient(t *testing.T) {
 		executable: "yt-dlp", runtimeArg: []string{"--js-runtimes", "node:/usr/bin/node"},
 		run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			calls = append(calls, append([]string(nil), args...))
-			if len(calls) < 2 {
+			if len(calls) < 3 {
 				return nil, errors.New("blocked")
 			}
 			return []byte(`{"title":"Video","url":"stream","vcodec":"h264","acodec":"aac"}`), nil
@@ -103,17 +103,20 @@ func TestResolverRetriesWithAlternateYouTubeClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stream.CombinedURL != "stream" || len(calls) != 2 {
+	if stream.CombinedURL != "stream" || len(calls) != 3 {
 		t.Fatalf("unexpected fallback result: stream=%#v calls=%d", stream, len(calls))
 	}
 	if !slices.Contains(calls[0], "ejs:github") || !slices.Contains(calls[0], "--check-formats") {
 		t.Fatalf("primary attempt did not enable remote EJS and format checks: %#v", calls[0])
 	}
-	if !slices.Contains(calls[0], "youtube:player_client=web_embedded") {
-		t.Fatalf("primary YouTube client was not attempted: %#v", calls[0])
+	if slices.Contains(calls[0], "--extractor-args") {
+		t.Fatalf("yt-dlp's own choice of YouTube clients was not tried first: %#v", calls[0])
 	}
-	if !slices.Contains(calls[1], "youtube:player_client=web_safari") || !slices.Contains(calls[1], fallbackFormatSelector(1080)) {
-		t.Fatalf("alternate YouTube client was not attempted: %#v", calls[1])
+	if !slices.Contains(calls[1], "youtube:player_client=web_embedded") {
+		t.Fatalf("the web_embedded client was not tried next: %#v", calls[1])
+	}
+	if !slices.Contains(calls[2], "youtube:player_client=web_safari") || !slices.Contains(calls[2], fallbackFormatSelector(1080)) {
+		t.Fatalf("alternate YouTube client was not attempted: %#v", calls[2])
 	}
 }
 
