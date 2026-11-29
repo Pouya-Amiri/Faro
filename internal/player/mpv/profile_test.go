@@ -52,6 +52,20 @@ func TestIINAUsesLongLivedCLIWrapperAndDedicatedIPC(t *testing.T) {
 	}
 }
 
+func TestIINAStartsAnIdleCoreWithoutMedia(t *testing.T) {
+	args := Config{Profile: ProfileIINA, ExtraArgs: []string{"--mpv-idle=no"}}.arguments("/tmp/faro.sock", "")
+	if !slices.Contains(args, "--mpv-idle=yes") || slices.Contains(args, "--mpv-idle=no") {
+		t.Fatalf("IINA arguments %v do not keep the player idle", args)
+	}
+	if args[len(args)-1] != iinaIdlePlaceholder {
+		t.Fatalf("IINA arguments %v do not end with the idle placeholder", args)
+	}
+	withMedia := Config{Profile: ProfileIINA}.arguments("/tmp/faro.sock", "/media/film.mkv")
+	if slices.Contains(withMedia, iinaIdlePlaceholder) || withMedia[len(withMedia)-1] != "/media/film.mkv" {
+		t.Fatalf("IINA arguments %v should open only the requested media", withMedia)
+	}
+}
+
 func TestIINAExtraArgumentsBecomeMPVOptions(t *testing.T) {
 	args := Config{Profile: ProfileIINA, ExtraArgs: []string{"--fs", "--no-border", "--volume=50", "--mpv-mute=yes", "--pip", "--input-ipc-server=/tmp/other"}}.arguments("/tmp/faro.sock", "")
 	for _, want := range []string{"--mpv-fs", "--mpv-border=no", "--mpv-volume=50", "--mpv-mute=yes", "--pip", "--mpv-input-ipc-server=/tmp/faro.sock"} {

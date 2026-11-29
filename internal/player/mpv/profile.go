@@ -64,7 +64,18 @@ func (c Config) arguments(ipcPath, initialSource string) []string {
 			"--keep-running",
 			"--no-stdin",
 			"--mpv-input-ipc-server="+ipcPath,
+			// IINA stays idle instead of closing its player when media ends
+			// or is stopped, like mpv with --idle below.
+			"--mpv-idle=yes",
 		)
+		if initialSource == "" {
+			// IINA creates its mpv core, and with it the IPC server, only
+			// when it is asked to open something; launched empty it shows
+			// just its welcome window and Faro would never connect. IINA
+			// discards this lavfi URL without a window or an error, leaving
+			// an idle core that Faro then controls.
+			args = append(args, iinaIdlePlaceholder)
+		}
 	} else {
 		args = append(args,
 			"--idle=yes",
@@ -86,6 +97,10 @@ func (c Config) arguments(ipcPath, initialSource string) []string {
 	}
 	return args
 }
+
+// iinaIdlePlaceholder makes iina-cli start a player core without loading
+// any media. See Config.arguments.
+const iinaIdlePlaceholder = "av://lavfi:color=c=black:s=16x16"
 
 // iinaCLIOptions are iina-cli's own flags; everything else must reach IINA's
 // mpv core as --mpv-<option>.
@@ -119,7 +134,7 @@ func safeExtraArguments(values []string) []string {
 		value := values[index]
 		key := strings.ToLower(strings.SplitN(value, "=", 2)[0])
 		switch key {
-		case "--input-ipc-server", "--mpv-input-ipc-server", "--process-instance", "--idle":
+		case "--input-ipc-server", "--mpv-input-ipc-server", "--process-instance", "--idle", "--mpv-idle":
 			// The space-separated forms consume the next argument as their value.
 			if value == key && index+1 < len(values) {
 				index++
