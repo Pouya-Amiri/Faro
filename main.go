@@ -112,6 +112,18 @@ func main() {
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		desktop.watchMainThread()
 	})
+	// macOS passes files opened with Faro from Finder (Open With, or a drop
+	// on the Dock icon) as Apple Events rather than command-line arguments,
+	// both at launch and while Faro is running. Other platforms use the
+	// command line and second-instance handling above.
+	if runtime.GOOS == "darwin" {
+		wailsApp.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
+			desktop.queueLaunchPaths(launchPaths([]string{event.Context().Filename()}, ""))
+			if tray != nil {
+				tray.showWindow()
+			}
+		})
+	}
 	if revealWhenReady {
 		// The page calls Desktop.WindowReady after its first render. These
 		// fallbacks guarantee the window still appears if it never does.
