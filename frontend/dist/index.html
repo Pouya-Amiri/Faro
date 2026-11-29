@@ -411,6 +411,16 @@
                 </div>
               </div>
 
+              <!-- yt-dlp update notice: only while YouTube links are queued -->
+              <div id="ytdlp-update-notice" class="queue-notice hidden" role="status">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18h14"/></svg>
+                <span id="ytdlp-update-notice-text" class="queue-notice-text"></span>
+                <button id="ytdlp-update-notice-open" class="inline-link" type="button">How to update</button>
+                <button id="ytdlp-update-notice-dismiss" class="btn btn-ghost btn-icon-sm" type="button" aria-label="Hide until the next yt-dlp release" title="Hide until the next release">
+                  <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+
               <!-- Queue Table Header -->
               <div class="queue-table-header">
                 <span class="th-handle"></span>
@@ -784,14 +794,6 @@
                     </span>
                   </label>
 
-                  <label class="checkbox-row" for="sponsorblock-enabled">
-                    <input id="sponsorblock-enabled" class="form-checkbox" type="checkbox" checked />
-                    <span class="checkbox-content">
-                      <strong>SponsorBlock</strong>
-                      <small>Skip sponsored segments in YouTube streams</small>
-                    </span>
-                  </label>
-
                   <label class="checkbox-row" for="wheel-sound-enabled">
                     <input id="wheel-sound-enabled" class="form-checkbox" type="checkbox" checked />
                     <span class="checkbox-content">
@@ -835,7 +837,58 @@
                 <!-- Page: YouTube -->
                 <section data-page="youtube" class="pref-page hidden">
                   <div class="pref-section-head">
-                    <h3>YouTube Sign-in</h3>
+                    <h3>YouTube</h3>
+                    <p>How YouTube links play on this device. These settings stay here and are never shared with the room.</p>
+                  </div>
+
+                  <div class="youtube-status-card" aria-live="polite">
+                    <div class="youtube-status-line">
+                      <span class="update-status-dot" id="youtube-account-dot" aria-hidden="true"></span>
+                      <span class="youtube-status-copy">
+                        <strong id="youtube-account-title">YouTube account</strong>
+                        <small id="youtube-account-detail">Not checked yet</small>
+                      </span>
+                      <button id="youtube-account-check" class="btn btn-secondary btn-sm" type="button">Check Sign-in</button>
+                    </div>
+                    <div class="youtube-status-line">
+                      <span class="update-status-dot" id="ytdlp-version-dot" aria-hidden="true"></span>
+                      <span class="youtube-status-copy">
+                        <strong id="ytdlp-version-title">yt-dlp</strong>
+                        <small id="ytdlp-version-detail">Checking the installed version…</small>
+                      </span>
+                      <button id="ytdlp-version-action" class="btn btn-secondary btn-sm hidden" type="button">Release Notes</button>
+                    </div>
+                    <code id="ytdlp-update-command" class="youtube-update-command hidden" title="Run this in a terminal to update yt-dlp"></code>
+                  </div>
+
+                  <div class="pref-section-head pref-subsection">
+                    <h3>Playback</h3>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="youtube-max-quality" class="form-label">Highest Quality</label>
+                    <select id="youtube-max-quality" class="form-select">
+                      <option value="0">Best available</option>
+                      <option value="2160">2160p (4K)</option>
+                      <option value="1440">1440p</option>
+                      <option value="1080">1080p</option>
+                      <option value="720">720p</option>
+                      <option value="480">480p</option>
+                      <option value="360">360p</option>
+                    </select>
+                    <small class="form-hint">Videos left on Auto play at this quality or lower. A quality you choose for one video in the queue still applies to it.</small>
+                  </div>
+
+                  <label class="checkbox-row" for="sponsorblock-enabled">
+                    <input id="sponsorblock-enabled" class="form-checkbox" type="checkbox" checked />
+                    <span class="checkbox-content">
+                      <strong>SponsorBlock</strong>
+                      <small>Skip sponsored segments, intros and reminders to subscribe</small>
+                    </span>
+                  </label>
+
+                  <div class="pref-section-head pref-subsection">
+                    <h3>Sign-in</h3>
                     <p>If YouTube links stop playing and YouTube asks to confirm you're not a bot, yt-dlp can use your YouTube sign-in from a browser.</p>
                   </div>
 
@@ -843,22 +896,13 @@
                     <label for="youtube-account-source" class="form-label">Use the Sign-in From</label>
                     <select id="youtube-account-source" class="form-select">
                       <option value="">No account (signed out)</option>
-                      <option value="firefox">Firefox</option>
-                      <option value="chrome">Google Chrome</option>
-                      <option value="chromium">Chromium</option>
-                      <option value="brave">Brave</option>
-                      <option value="edge">Microsoft Edge</option>
-                      <option value="opera">Opera</option>
-                      <option value="vivaldi">Vivaldi</option>
-                      <option value="safari">Safari</option>
-                      <option value="file">A cookies.txt file</option>
                     </select>
                   </div>
 
                   <div id="youtube-profile-group" class="form-group hidden">
                     <label for="youtube-account-profile" class="form-label">Browser Profile <span class="optional">(optional)</span></label>
                     <input id="youtube-account-profile" class="form-input" placeholder="Default profile" spellcheck="false" autocomplete="off" />
-                    <small class="form-hint">Only needed if you use several profiles in that browser, such as "Profile 1".</small>
+                    <small class="form-hint">A profile name such as "Profile 1", or the folder of a profile.</small>
                   </div>
 
                   <div id="youtube-file-group" class="form-group hidden">
@@ -871,7 +915,6 @@
 
                   <div class="youtube-account-actions">
                     <button id="youtube-sign-in" class="btn btn-secondary btn-sm" type="button">Sign in to YouTube…</button>
-                    <button id="youtube-account-check" class="btn btn-secondary btn-sm" type="button">Check Sign-in</button>
                   </div>
                   <small id="youtube-account-status" class="field-status" aria-live="polite"></small>
 
@@ -881,6 +924,7 @@
                   <ul class="youtube-account-notes">
                     <li>Faro never sees your password. You sign in on YouTube's own page in your browser.</li>
                     <li>yt-dlp reads that browser's YouTube cookies on this device and sends them only to YouTube. They are never sent to the room, your friends or anyone else.</li>
+                    <li>Checking the sign-in asks YouTube which account it is, by opening the account's Liked videos list.</li>
                     <li>YouTube can flag accounts used with tools like yt-dlp. A spare Google account is the safer choice.</li>
                     <li id="youtube-windows-note" class="hidden">On Windows, Chrome, Edge and other Chromium browsers keep their sign-in from other programs; use Firefox.</li>
                   </ul>

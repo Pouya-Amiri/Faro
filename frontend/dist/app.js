@@ -796,6 +796,7 @@ async function refreshYouTubeSupport() {
     hint.append(" ", help);
   }
   if (snapshot) renderPlaylist();
+  void refreshYtDlpVersion();
 }
 
 function render() {
@@ -1696,6 +1697,7 @@ function renderPlaylist() {
   $("spin-wheel").disabled = !allowed || items.length < 2 || activeWheel?.phase === "started";
   $("previous-media").disabled = !allowed || snapshot.playlist.selected <= 0;
   $("next-media").disabled = !allowed || snapshot.playlist.selected < 0 || snapshot.playlist.selected >= items.length - 1;
+  renderYtDlpNotice();
 
   const list = $("playlist");
   if (draggedPlaylistIndex >= 0) return;
@@ -2367,12 +2369,21 @@ function enhanceSelect(select) {
     trigger.title = select.title || option?.textContent || "";
   };
   const rebuild = () => {
-    menu.replaceChildren(...[...select.options].map((option) => menuButton(option.textContent, () => {
+    const entry = (option) => menuButton(option.textContent, () => {
       select.value = option.value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
       sync();
       closePopovers();
-    }, { checked: option.value === select.value, disabled: option.disabled })));
+    }, { checked: option.value === select.value, disabled: option.disabled });
+    // Option groups become headed sections of the menu.
+    menu.replaceChildren(...[...select.children].flatMap((child) => {
+      if (child.tagName !== "OPTGROUP") return child.tagName === "OPTION" ? [entry(child)] : [];
+      if (!child.children.length) return [];
+      const heading = document.createElement("div");
+      heading.className = "popover-heading";
+      heading.textContent = child.label;
+      return [heading, ...[...child.children].map(entry)];
+    }));
   };
   trigger.onclick = (event) => {
     event.stopPropagation();
@@ -2998,13 +3009,16 @@ document.querySelectorAll("[data-settings]").forEach((button) => {
     document.querySelectorAll("[data-settings]").forEach((node) => node.classList.toggle("active", node === button));
     document.querySelectorAll("[data-page]").forEach((page) => page.classList.toggle("hidden", page.dataset.page !== button.dataset.settings));
     if (button.dataset.settings === "legal") loadLegalInfo();
-    if (button.dataset.settings === "youtube") void loadYouTubeAccount();
+    if (button.dataset.settings === "youtube") void showYouTubePreferences();
   };
 });
 
 // YouTube sign-in. yt-dlp uses the YouTube cookies of a browser the user is
 // signed in with, or of an exported cookies.txt file. The backend validates
-// and saves the choice; Faro itself never asks for a password.
+// and saves the choice; Faro itself never asks for a password. Browsers found
+// on this device, Flatpak and Snap installs and Firefox forks included, are
+// offered by name; any other browser yt-dlp knows can be chosen with a
+// profile typed in.
 const youtubeSignInURL = `https://accounts.google.com/ServiceLogin?service=youtube&continue=${encodeURIComponent("https://www.youtube.com/")}`;
 const youtubeBrowserNames = {
   firefox: "Firefox", chrome: "Google Chrome", chromium: "Chromium", brave: "Brave", edge: "Microsoft Edge",
@@ -3013,10 +3027,39 @@ const youtubeBrowserNames = {
 let youtubeAccount = { browser: "", profile: "", cookiesFile: "" };
 let youtubeAccountLoad = null;
 let youtubeAccountCheck = 0;
-if (document.body.dataset.platform !== "mac") $("youtube-account-source").querySelector('option[value="safari"]')?.remove();
+// What the last check found: state is "unchecked", "checking", "signedIn"
+// or "signedOut", for the account in key.
+let youtubeAccountState = { key: "", state: "unchecked", name: "", handle: "", message: "" };
+let youtubeBrowsers = [];
+let youtubeBrowsersLoad = null;
 $("youtube-windows-note").classList.toggle("hidden", document.body.dataset.platform !== "windows");
 
-function youtubeAccountChoice(account) { return account.cookiesFile ? "file" : account.browser || ""; }
+function youtubeAccountKey(account = youtubeAccount) {
+  return JSON.stringify([account.browser || "", account.profile || "", account.cookiesFile || ""]);
+}
+
+function youtubeAccountEnabled(account = youtubeAccount) { return Boolean(account.browser || account.cookiesFile); }
+
+function detectedBrowserIndex(account = youtubeAccount) {
+  if (!account.browser) return -1;
+  return youtubeBrowsers.findIndex((browser) => browser.browser === account.browser && (browser.profile || "") === (account.profile || ""));
+}
+
+function youtubeAccountChoice(account = youtubeAccount) {
+  if (account.cookiesFile) return "file";
+  if (!account.browser) return "";
+  const detected = detectedBrowserIndex(account);
+  return detected >= 0 ? `detected:${detected}` : `other:${account.browser}`;
+}
+
+// The name of the browser or file the sign-in comes from.
+function youtubeAccountSource(account = youtubeAccount) {
+  if (account.cookiesFile) return "a cookies.txt file";
+  const detected = detectedBrowserIndex(account);
+  if (detected >= 0) return youtubeBrowsers[detected].name;
+  const name = youtubeBrowserNames[account.browser] || account.browser;
+  return account.profile ? `${name} (${account.profile.split(/[\\/]/).filter(Boolean).at(-1) || account.profile})` : name;
+}
 
 function youtubeAccountStatus(message, state = "") {
   const status = $("youtube-account-status");
@@ -3024,30 +3067,106 @@ function youtubeAccountStatus(message, state = "") {
   status.textContent = message;
 }
 
-function renderYouTubeAccount(choice = youtubeAccountChoice(youtubeAccount)) {
+function renderYouTubeAccountSources(choice) {
   const select = $("youtube-account-source");
+  const option = (value, label) => {
+    const node = document.createElement("option");
+    node.value = value;
+    node.textContent = label;
+    return node;
+  };
+  const group = (label, options) => {
+    const node = document.createElement("optgroup");
+    node.label = label;
+    node.append(...options);
+    return node;
+  };
+  const others = Object.entries(youtubeBrowserNames)
+    .filter(([browser]) => browser !== "safari" || document.body.dataset.platform === "mac")
+    .map(([browser, name]) => option(`other:${browser}`, youtubeBrowsers.length ? `${name} (choose a profile)` : name));
+  select.replaceChildren(
+    option("", "No account (signed out)"),
+    ...(youtubeBrowsers.length ? [group("Found on this device", youtubeBrowsers.map((browser, index) => option(`detected:${index}`, browser.name)))] : []),
+    group(youtubeBrowsers.length ? "Other browsers" : "Browsers", others),
+    option("file", "A cookies.txt file"),
+  );
   select.value = choice;
+  if (select.value !== choice) select.value = "";
   select._syncCustomSelect?.();
-  const browser = choice !== "" && choice !== "file";
-  $("youtube-profile-group").classList.toggle("hidden", !browser);
+}
+
+function renderYouTubeAccount(choice = youtubeAccountChoice()) {
+  renderYouTubeAccountSources(choice);
+  $("youtube-profile-group").classList.toggle("hidden", !choice.startsWith("other:"));
   $("youtube-file-group").classList.toggle("hidden", choice !== "file");
-  if (document.activeElement !== $("youtube-account-profile")) $("youtube-account-profile").value = youtubeAccount.profile || "";
+  if (document.activeElement !== $("youtube-account-profile")) $("youtube-account-profile").value = choice.startsWith("other:") ? youtubeAccount.profile || "" : "";
   $("youtube-cookies-file").value = youtubeAccount.cookiesFile || "";
   $("youtube-cookies-file").title = youtubeAccount.cookiesFile || "";
-  $("youtube-account-check").disabled = !youtubeAccount.browser && !youtubeAccount.cookiesFile;
+  renderYouTubeAccountState();
+}
+
+// The account line of the YouTube page: who is signed in, at a glance.
+function renderYouTubeAccountState() {
+  const dot = $("youtube-account-dot"), title = $("youtube-account-title"), detail = $("youtube-account-detail");
+  const button = $("youtube-account-check");
+  const current = youtubeAccountState.key === youtubeAccountKey() ? youtubeAccountState : { state: "unchecked" };
+  const source = youtubeAccountSource();
+  button.disabled = !youtubeAccountEnabled() || current.state === "checking";
+  if (!youtubeAccountEnabled()) {
+    dot.className = "update-status-dot";
+    title.textContent = "Not signed in";
+    detail.textContent = "YouTube links play without an account. Choose a browser below if YouTube asks to confirm you're not a bot.";
+    return;
+  }
+  switch (current.state) {
+    case "checking":
+      dot.className = "update-status-dot busy";
+      title.textContent = "Checking the sign-in…";
+      detail.textContent = `Reading the YouTube sign-in from ${source}`;
+      break;
+    case "signedIn":
+      dot.className = "update-status-dot ok";
+      title.textContent = current.name ? `Signed in as ${current.name}` : "Signed in to YouTube";
+      detail.textContent = [current.handle, `from ${source}`].filter(Boolean).join(" · ");
+      break;
+    case "signedOut":
+      dot.className = "update-status-dot error";
+      title.textContent = "Not signed in";
+      detail.textContent = current.message || `No YouTube sign-in found in ${source}`;
+      break;
+    default:
+      dot.className = "update-status-dot";
+      title.textContent = `Sign-in from ${source}`;
+      detail.textContent = "Not checked yet";
+  }
+}
+
+function loadYouTubeBrowsers() {
+  if (!hasBackend) return Promise.resolve();
+  youtubeBrowsersLoad ||= invoke("YouTubeBrowsers").then((browsers) => {
+    youtubeBrowsers = Array.isArray(browsers) ? browsers : [];
+  }, () => { youtubeBrowsers = []; });
+  return youtubeBrowsersLoad;
 }
 
 function loadYouTubeAccount() {
   if (!hasBackend) return Promise.resolve();
-  youtubeAccountLoad ||= invoke("YouTubeAccount").then((account) => {
+  youtubeAccountLoad ||= Promise.all([invoke("YouTubeAccount"), loadYouTubeBrowsers()]).then(([account]) => {
     youtubeAccount = { browser: "", profile: "", cookiesFile: "", ...(account || {}) };
     renderYouTubeAccount();
-    if (youtubeAccount.browser || youtubeAccount.cookiesFile) {
-      const source = youtubeAccount.cookiesFile ? "the cookies file" : youtubeBrowserNames[youtubeAccount.browser] || youtubeAccount.browser;
-      youtubeAccountStatus(`YouTube links use the sign-in from ${source}.`);
-    }
   }, (error) => { youtubeAccountLoad = null; youtubeAccountStatus(errorText(error), "missing"); });
   return youtubeAccountLoad;
+}
+
+// Opening the YouTube page shows who is signed in, checking once per
+// account while Faro runs.
+async function showYouTubePreferences() {
+  // Browsers may have been installed or signed in to since last time.
+  youtubeBrowsersLoad = null;
+  youtubeAccountLoad = null;
+  await loadYouTubeAccount();
+  void refreshYtDlpVersion();
+  if (youtubeAccountEnabled() && youtubeAccountState.key !== youtubeAccountKey()) void checkYouTubeAccount();
 }
 
 // Saves the account and checks it; a refused choice shows why and the saved
@@ -3062,24 +3181,26 @@ async function saveYouTubeAccount(account) {
   }
   // Details read without the sign-in may differ from those read with it.
   youtubeInfoCache.clear();
+  youtubeAccountStatus("");
   renderYouTubeAccount();
-  if (youtubeAccount.browser || youtubeAccount.cookiesFile) await checkYouTubeAccount();
-  else youtubeAccountStatus("YouTube links play signed out.");
+  if (youtubeAccountEnabled()) await checkYouTubeAccount();
 }
 
 async function checkYouTubeAccount() {
   const sequence = ++youtubeAccountCheck;
-  const button = $("youtube-account-check");
-  button.disabled = true;
-  youtubeAccountStatus("Checking the sign-in…");
+  const key = youtubeAccountKey();
+  youtubeAccountState = { key, state: "checking", name: "", handle: "", message: "" };
+  renderYouTubeAccountState();
+  let result;
   try {
-    const result = await invoke("CheckYouTubeAccount");
-    if (sequence === youtubeAccountCheck) youtubeAccountStatus(result?.message || "", result?.signedIn ? "detected" : "missing");
+    const status = await invoke("CheckYouTubeAccount");
+    result = { key, state: status?.signedIn ? "signedIn" : "signedOut", name: status?.name || "", handle: status?.handle || "", message: status?.message || "" };
   } catch (error) {
-    if (sequence === youtubeAccountCheck) youtubeAccountStatus(errorText(error), "missing");
-  } finally {
-    if (sequence === youtubeAccountCheck) renderYouTubeAccount();
+    result = { key, state: "signedOut", name: "", handle: "", message: errorText(error) };
   }
+  if (sequence !== youtubeAccountCheck) return;
+  youtubeAccountState = result;
+  renderYouTubeAccountState();
 }
 
 async function chooseYouTubeCookiesFile() {
@@ -3098,9 +3219,20 @@ $("youtube-account-source").onchange = async (event) => {
     if (!youtubeAccount.cookiesFile) await chooseYouTubeCookiesFile();
     return;
   }
-  if (!choice) $("youtube-account-profile").value = "";
-  const profile = choice === youtubeAccount.browser ? $("youtube-account-profile").value.trim() : "";
-  await saveYouTubeAccount(choice ? { browser: choice, profile } : {});
+  if (choice.startsWith("detected:")) {
+    const browser = youtubeBrowsers[Number(choice.slice("detected:".length))];
+    if (browser) await saveYouTubeAccount({ browser: browser.browser, profile: browser.profile || "" });
+    return;
+  }
+  if (choice.startsWith("other:")) {
+    const browser = choice.slice("other:".length);
+    // A profile typed for this browser is kept; a found one is not.
+    const keep = browser === youtubeAccount.browser && detectedBrowserIndex() < 0;
+    $("youtube-account-profile").value = keep ? youtubeAccount.profile || "" : "";
+    await saveYouTubeAccount({ browser, profile: keep ? youtubeAccount.profile || "" : "" });
+    return;
+  }
+  await saveYouTubeAccount({});
 };
 $("youtube-account-profile").onchange = (event) => {
   if (youtubeAccount.browser) void saveYouTubeAccount({ browser: youtubeAccount.browser, profile: event.target.value.trim() });
@@ -3112,6 +3244,89 @@ $("youtube-sign-in").onclick = () => {
   wails.Browser.OpenURL(youtubeSignInURL)
     .then(() => youtubeAccountStatus("Sign in to YouTube in your browser, choose that browser above, then check the sign-in."))
     .catch(showError);
+};
+
+// yt-dlp's version. YouTube changes often and an outdated yt-dlp is the usual
+// reason links stop playing or play at a lower quality, so a newer release is
+// pointed out: on the YouTube page, and above the queue while it holds a
+// YouTube link. GitHub is asked only while update checks are on.
+const ytDlpInstallURL = "https://github.com/yt-dlp/yt-dlp/wiki/Installation";
+
+function refreshYtDlpVersion() {
+  if (!hasBackend) return Promise.resolve();
+  ytDlpVersionLoad ||= invoke("YtDlpVersion", preferences.checkUpdates !== false).then((version) => {
+    ytDlpVersion = version || null;
+    ytDlpVersionError = "";
+  }, (error) => {
+    ytDlpVersion = null;
+    ytDlpVersionError = errorText(error);
+  }).finally(() => {
+    ytDlpVersionLoad = null;
+    renderYtDlpVersion();
+    renderYtDlpNotice();
+  });
+  return ytDlpVersionLoad;
+}
+
+function openYtDlpRelease() {
+  wails?.Browser?.OpenURL(ytDlpVersion?.releaseUrl || ytDlpInstallURL).catch(showError);
+}
+
+function renderYtDlpVersion() {
+  const dot = $("ytdlp-version-dot"), title = $("ytdlp-version-title"), detail = $("ytdlp-version-detail");
+  const action = $("ytdlp-version-action"), command = $("ytdlp-update-command");
+  const version = ytDlpVersion;
+  command.classList.add("hidden");
+  action.classList.add("hidden");
+  if (!version?.installed) {
+    dot.className = "update-status-dot error";
+    title.textContent = "yt-dlp is not installed";
+    detail.textContent = ytDlpVersionError || "YouTube links need yt-dlp.";
+    action.textContent = "How to Install";
+    action.onclick = () => wails?.Browser?.OpenURL(ytDlpInstallURL).catch(showError);
+    action.classList.remove("hidden");
+    return;
+  }
+  const runtime = youtubeSupport.runtime ? ` · runs with ${youtubeSupport.runtime}` : "";
+  if (version.updateAvailable) {
+    dot.className = "update-status-dot available";
+    title.textContent = `yt-dlp ${version.latest} is available`;
+    detail.textContent = `You have ${version.installed}. Update it if YouTube links stop playing or look worse than they should.`;
+    action.textContent = "Release Notes";
+    action.onclick = openYtDlpRelease;
+    action.classList.remove("hidden");
+    if (version.updateCommand) {
+      command.textContent = version.updateCommand;
+      command.classList.remove("hidden");
+    }
+    return;
+  }
+  dot.className = youtubeSupport.problem ? "update-status-dot error" : "update-status-dot ok";
+  title.textContent = `yt-dlp ${version.installed}`;
+  if (youtubeSupport.problem) detail.textContent = `${errorText(youtubeSupport.problem)}.`;
+  else if (version.latest) detail.textContent = `Up to date${runtime}`;
+  else detail.textContent = preferences.checkUpdates !== false ? `Installed${runtime}` : `Installed${runtime} · update checks are off`;
+}
+
+// The queue mentions a yt-dlp update only while it holds a YouTube link, and
+// only until it is hidden for that release.
+function renderYtDlpNotice() {
+  const notice = $("ytdlp-update-notice");
+  if (!notice) return;
+  const version = ytDlpVersion;
+  const queued = (snapshot?.playlist?.items || []).some((item) => isYouTubeURL(item.url));
+  const show = Boolean(version?.updateAvailable && queued && preferences.ytDlpNoticeDismissed !== version.latest);
+  notice.classList.toggle("hidden", !show);
+  if (!show) return;
+  $("ytdlp-update-notice-text").textContent = `yt-dlp ${version.latest} is out (you have ${version.installed}). YouTube links play best with the newest one.`;
+}
+$("ytdlp-update-notice-open").onclick = () => {
+  openPreferences();
+  document.querySelector('[data-settings="youtube"]')?.click();
+};
+$("ytdlp-update-notice-dismiss").onclick = () => {
+  savePreferences({ ytDlpNoticeDismissed: ytDlpVersion?.latest || "" });
+  renderYtDlpNotice();
 };
 
 async function loadLegalInfo() {
@@ -3412,6 +3627,7 @@ $("update-check-now").onclick = () => { void checkForUpdatesNow(); };
 $("check-updates").onchange = (event) => {
   savePreferences({ checkUpdates: event.target.checked });
   invoke("SetUpdateChecks", event.target.checked).catch(() => {});
+  void refreshYtDlpVersion();
 };
 
 function cycleTheme() {
@@ -3436,6 +3652,11 @@ $("pause-on-leave").onchange = (event) => savePreferences({ pauseOnLeave: event.
 $("sponsorblock-enabled").onchange = (event) => {
   savePreferences({ sponsorBlock: event.target.checked });
   if (snapshot) invoke("SetSponsorBlockEnabled", event.target.checked).catch(showError);
+};
+$("youtube-max-quality").onchange = (event) => {
+  savePreferences({ youtubeMaxHeight: Number(event.target.value) || 0 });
+  invoke("SetYouTubeMaxQuality", youtubeMaxHeight()).catch(showError);
+  if (snapshot) renderPlaylist();
 };
 $("wheel-sound-enabled").onchange = (event) => savePreferences({ wheelSound: event.target.checked });
 $("stream-cache-limit").onchange = (event) => {
