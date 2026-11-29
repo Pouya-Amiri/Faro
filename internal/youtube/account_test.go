@@ -257,20 +257,27 @@ func TestCheckAccountStopsBeforeContactingYouTube(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	var identified []string
 	resolver := &Resolver{find: func(name string) string {
 		if name == "yt-dlp" {
 			return script
 		}
 		return ""
+	}, run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		identified = args
+		return []byte(`{"title":"Liked videos","channel":"Someone","uploader_id":"@someone"}`), nil
 	}}
-	if status, err := resolver.CheckAccount(context.Background()); err != nil || status.SignedIn {
-		t.Fatalf("without an account: %#v, %v", status, err)
+	if status, err := resolver.CheckAccount(context.Background()); err != nil || status.SignedIn || identified != nil {
+		t.Fatalf("without an account: %#v, %v, identified with %v", status, err, identified)
 	}
 	resolver.account = Account{Browser: "firefox"}
 	started := time.Now()
 	status, err := resolver.CheckAccount(context.Background())
-	if err != nil || !status.SignedIn {
+	if err != nil || !status.SignedIn || status.Name != "Someone" || status.Handle != "@someone" || !strings.Contains(status.Message, "as Someone") {
 		t.Fatalf("status = %#v, err = %v", status, err)
+	}
+	if !slices.Contains(identified, identityPlaylist) || !slices.Contains(identified, "--cookies-from-browser") {
+		t.Fatalf("the account was identified with %v", identified)
 	}
 	if elapsed := time.Since(started); elapsed > 1500*time.Millisecond {
 		t.Fatalf("the check waited %s for yt-dlp instead of stopping it", elapsed)

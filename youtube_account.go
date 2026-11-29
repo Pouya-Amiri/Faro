@@ -99,7 +99,7 @@ func (d *Desktop) SetYouTubeAccount(account youtube.Account) (youtube.Account, e
 }
 
 // CheckYouTubeAccount reports whether yt-dlp finds a YouTube sign-in in the
-// chosen browser or file, without contacting YouTube.
+// chosen browser or file and, when it does, which account it is.
 func (d *Desktop) CheckYouTubeAccount() (youtube.AccountStatus, error) {
 	return d.service.CheckYouTubeAccount()
 }

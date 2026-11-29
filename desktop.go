@@ -188,6 +188,10 @@ func (d *Desktop) SetYouTubeMaxQuality(height int) error {
 // YouTubePlaying returns the quality of the YouTube link the player shows.
 func (d *Desktop) YouTubePlaying() app.YouTubePlaying { return d.service.YouTubePlaying() }
 
+// YouTubeBrowsers lists the browser profiles on this device that a YouTube
+// sign-in can be read from.
+func (d *Desktop) YouTubeBrowsers() []youtube.DetectedBrowser { return youtube.DetectBrowsers() }
+
 func (d *Desktop) SetSponsorBlockEnabled(enabled bool) {
 	d.service.SetSponsorBlockEnabled(enabled)
 }

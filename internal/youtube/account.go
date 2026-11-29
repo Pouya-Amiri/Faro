@@ -3,6 +3,7 @@ package youtube
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,6 +133,10 @@ func (r *Resolver) accountArgs() []string {
 type AccountStatus struct {
 	SignedIn bool   `json:"signedIn"`
 	Message  string `json:"message"`
+	// Name and Handle identify the signed-in account's channel, such as
+	// "Pouya" and "@pouya", when YouTube told them.
+	Name   string `json:"name,omitempty"`
+	Handle string `json:"handle,omitempty"`
 }
 
 // accountCheckURL is any video URL: the check stops yt-dlp before it asks
@@ -139,9 +144,10 @@ type AccountStatus struct {
 const accountCheckURL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 
 // CheckAccount reports whether yt-dlp can read a YouTube sign-in from the
-// configured browser or file. yt-dlp loads the cookies and looks for
-// YouTube's sign-in cookies before it extracts anything, so it is stopped as
-// soon as extraction would begin and nothing is sent to YouTube.
+// configured browser or file, and whose it is. yt-dlp first loads the
+// cookies and looks for YouTube's sign-in cookies before it extracts
+// anything, so it is stopped as soon as extraction would begin. Only when
+// sign-in cookies are found is YouTube asked which account they belong to.
 func (r *Resolver) CheckAccount(ctx context.Context) (AccountStatus, error) {
 	r.mu.Lock()
 	r.detect(ctx)
@@ -153,7 +159,57 @@ func (r *Resolver) CheckAccount(ctx context.Context) (AccountStatus, error) {
 	if !account.Enabled() {
 		return AccountStatus{Message: "No account is used. YouTube links play signed out."}, nil
 	}
-	return checkAccount(ctx, executable, account)
+	status, err := checkAccount(ctx, executable, account)
+	if err != nil || !status.SignedIn {
+		return status, err
+	}
+	return r.identifyAccount(ctx, executable, account, status), nil
+}
+
+// identityPlaylist is the signed-in account's "Liked videos" list, which
+// only a signed-in session can open and which belongs to the account's
+// channel.
+const identityPlaylist = ":ytfav"
+
+// identifyAccount asks YouTube whose sign-in the cookies hold, by opening
+// the account's own "Liked videos" list. Cookies YouTube no longer accepts
+// are reported as signed out; when YouTube cannot be asked, the status
+// from the cookies alone stands.
+func (r *Resolver) identifyAccount(ctx context.Context, executable string, account Account, status AccountStatus) AccountStatus {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	args := []string{"--ignore-config", "--dump-single-json", "--flat-playlist", "--playlist-items", "1", "--no-warnings", "--no-progress", "--no-colors"}
+	args = append(append(args, account.args()...), "--", identityPlaylist)
+	raw, err := r.run(ctx, executable, args...)
+	if err != nil {
+		if signInRefused(err.Error()) {
+			return AccountStatus{Message: fmt.Sprintf("YouTube no longer accepts the sign-in from %s. Sign in to YouTube there again, then check again.", account.source())}
+		}
+		return status
+	}
+	var owner struct {
+		Channel    string `json:"channel"`
+		Uploader   string `json:"uploader"`
+		UploaderID string `json:"uploader_id"`
+	}
+	if json.Unmarshal(raw, &owner) != nil {
+		return status
+	}
+	status.Name = strings.TrimSpace(firstNonEmpty(owner.Channel, owner.Uploader))
+	if handle := strings.TrimSpace(owner.UploaderID); strings.HasPrefix(handle, "@") {
+		status.Handle = handle
+	}
+	if status.Name != "" {
+		status.Message = fmt.Sprintf("Signed in to YouTube as %s with %s.", status.Name, account.source())
+	}
+	return status
+}
+
+// signInRefused reports whether YouTube treated the request as signed out
+// although it carried the account's cookies.
+func signInRefused(message string) bool {
+	message = strings.ToLower(message)
+	return strings.Contains(message, "login details are needed") || strings.Contains(message, "no longer valid")
 }
 
 func checkAccount(ctx context.Context, executable string, account Account) (AccountStatus, error) {

@@ -199,3 +199,50 @@ func TestStreamReportsTheQualityItPlays(t *testing.T) {
 		t.Fatalf("a quality was made up: %#v", unknown.Info.Selected)
 	}
 }
+
+func TestDetectBrowsersFindsFlatpakAndForkProfiles(t *testing.T) {
+	home := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		path = filepath.Join(home, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	zen := ".var/app/app.zen_browser.zen/.zen"
+	write(zen+"/profiles.ini", "[General]\nVersion=2\n\n[Profile0]\nName=Default (release)\nIsRelative=1\nPath=abcd.Default (release)\n\n[Profile1]\nName=Work\nIsRelative=1\nPath=efgh.Work\n")
+	write(zen+"/abcd.Default (release)/cookies.sqlite", "")
+	write(zen+"/efgh.Work/cookies.sqlite", "")
+	write(".mozilla/firefox/wxyz.default-release/cookies.sqlite", "") // no profiles.ini
+	chrome := ".var/app/com.google.Chrome/config/google-chrome"
+	write(chrome+"/Local State", `{"profile":{"info_cache":{"Default":{"name":"Personal"}}}}`)
+	write(chrome+"/Default/Network/Cookies", "")
+	write(chrome+"/Crashpad/settings.dat", "")
+	write(".config/chromium/Default/Preferences", "{}") // no cookies: not offered
+
+	detected := detectBrowsers(linuxBrowserHomes, map[string]string{"~": home})
+	byName := map[string]DetectedBrowser{}
+	for _, browser := range detected {
+		byName[browser.Name] = browser
+	}
+	if len(detected) != 4 {
+		t.Fatalf("detected %d browsers: %#v", len(detected), detected)
+	}
+	if got := byName["Firefox"]; got.Browser != "firefox" || got.Profile != filepath.Join(home, ".mozilla/firefox/wxyz.default-release") {
+		t.Fatalf("native Firefox = %#v", got)
+	}
+	if got := byName["Zen Browser (Flatpak) – Work"]; got.Browser != "firefox" || got.Profile != filepath.Join(home, zen, "efgh.Work") {
+		t.Fatalf("Zen profile = %#v (all: %#v)", got, detected)
+	}
+	if got := byName["Google Chrome (Flatpak)"]; got.Browser != "chrome" || got.Profile != filepath.Join(home, chrome, "Default") {
+		t.Fatalf("Flatpak Chrome = %#v", got)
+	}
+	for _, browser := range detected {
+		if _, err := (Account{Browser: browser.Browser, Profile: browser.Profile}).Normalize(); err != nil {
+			t.Fatalf("%s cannot be used: %v", browser.Name, err)
+		}
+	}
+}
