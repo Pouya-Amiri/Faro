@@ -9,6 +9,8 @@ let chatFilter = "all";
 // the room's. A higher session replaces the chat of an earlier broadcast.
 let streamChat = { session: 0, state: "idle", entries: [] };
 let availability = {};
+// Files chosen for queue items although they are other files, by item ID.
+let forcedFiles = {};
 let hosted = { running: false };
 let lastConnectionRequest = null;
 let connectionState = "disconnected";
@@ -758,10 +760,11 @@ async function refreshAvailability() {
   if (!snapshot || !hasBackend) return;
   const epoch = roomEpoch;
   try {
-    const result = await invoke("PlaylistAvailability");
+    const [result, forced] = await Promise.all([invoke("PlaylistAvailability"), invoke("ForcedPlaylistFiles").catch(() => ({}))]);
     // A reply for a room that was left meanwhile describes the wrong queue.
     if (epoch !== roomEpoch) return;
     availability = result;
+    forcedFiles = forced || {};
     renderPlaylist();
   } catch (_) {}
 }
@@ -1701,7 +1704,7 @@ function renderPlaylist() {
   if (draggedPlaylistIndex >= 0) return;
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
-    snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem,
+    snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, forcedFiles,
     youtubePlaying, youtubeMaxHeight(),
     snapshot.participants.map((person) => [person.id, person.availableMedia])
   ]);
@@ -1738,6 +1741,10 @@ function renderPlaylist() {
     const status = document.createElement("span");
     status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
     status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file" : fromFriend ? "Streams from a friend" : "Choose a local copy";
+    if (forcedFiles[item.id]) {
+      status.textContent = `Your own file · ${forcedFiles[item.id]}`;
+      status.title = "Plays from a different file than the queue's, kept in sync by position. Only you play it; it is never shared.";
+    }
     const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
     if (playingQuality) status.textContent = `Online video · ${playingQuality}`;
     if (isYouTubeURL(item.url) && youtubeSupport.problem) {
@@ -2077,7 +2084,48 @@ async function movePlaylistItem(itemID, targetID) {
   if (!itemID || !targetID || itemID === targetID) return;
   try { await editPlaylistItem("MovePlaylistItem", itemID, targetID); } catch (error) { showError(error); }
 }
-async function locateItem(id) { try { const path = await invoke("ChooseMediaFile"); if (!path) return; await invoke("LocatePlaylistItem", id, path); await refreshAvailability(); showToast("Matching file located"); } catch (error) { showError(error); } }
+async function locateItem(id) {
+  let path = "";
+  try {
+    path = await invoke("ChooseMediaFile");
+    if (!path) return;
+    await invoke("LocatePlaylistItem", id, path);
+    await refreshAvailability();
+    showToast("Matching file located");
+  } catch (error) {
+    // Another release of the same video can still be watched in sync.
+    if (path && /does not match/i.test(errorText(error))) await forceItemFile(id, path);
+    else showError(error);
+  }
+}
+
+// Plays a file that is not the queue item's own for it, after saying what
+// that means. Without a path, one is chosen first.
+async function forceItemFile(id, path = "") {
+  const item = snapshot?.playlist?.items?.find((entry) => entry.id === id);
+  if (!item) return;
+  const go = await askConfirmation(path ? "This is a different file" : "Play from another file?",
+    `${path ? `"${basename(path)}" is not the same file as "${item.label}" in the queue. ` : ""}`
+    + "Faro can still play it in its place and keep it in sync by time position. That works when both files have the same cut, "
+    + "such as two encodes of the same release; with another cut, an extra intro, or a different frame rate, it will drift or be offset. "
+    + "Only you play this file: it is never shared with the room.",
+    "Use This File", { danger: false });
+  if (!go) return;
+  try {
+    if (!path) path = await invoke("ChooseMediaFile");
+    if (!path) return;
+    await invoke("ForcePlaylistItemFile", id, path);
+    await refreshAvailability();
+    showToast(`Playing "${basename(path)}" in place of "${item.label}"`);
+  } catch (error) { showError(error); }
+}
+
+async function stopForcingItemFile(id) {
+  try {
+    await invoke("StopForcingPlaylistItemFile", id);
+    await refreshAvailability();
+  } catch (error) { showError(error); }
+}
 
 function shuffled(items) {
   const result = [...items];
@@ -3740,6 +3788,8 @@ document.addEventListener("contextmenu", (event) => {
       ? menuButton("Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
       : menuButton("Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
     if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
+    if (!item.url && item.media && forcedFiles[item.id]) controls.push(menuButton(`Stop using "${forcedFiles[item.id]}"`, () => { closePopovers(); stopForcingItemFile(item.id); }));
+    else if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Play from a different file…", () => { closePopovers(); forceItemFile(item.id); }));
     const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
     if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(menuButton("Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
     else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(menuButton("Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));

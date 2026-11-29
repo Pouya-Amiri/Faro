@@ -38,7 +38,10 @@ func (s *Service) OfferPlaylistStream(itemID string) error {
 		if item.ID != itemID || item.Media == nil {
 			continue
 		}
-		path := s.localSource(item.Media.Fingerprint)
+		path, forced := s.localCopyOf(item.Media.Fingerprint)
+		if forced {
+			return errors.New("your copy of this item is a different file, so it cannot be shared as this item")
+		}
 		if path == "" {
 			return errors.New("locate your copy before sharing it")
 		}

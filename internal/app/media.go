@@ -611,7 +611,7 @@ func (s *Service) resolvePlaylistInputs(inputs []PlaylistInput) ([]protocol.Play
 			if input.DurationSeconds > 0 {
 				item.Media.DurationSeconds = input.DurationSeconds
 			} else if localPath == "" && item.URL == "" {
-				localPath = s.localSource(item.Media.Fingerprint)
+				localPath = s.sharableSource(item.Media.Fingerprint)
 			}
 			if item.Media.DurationSeconds <= 0 && localPath != "" {
 				probes[len(items)] = localPath
@@ -1170,6 +1170,16 @@ func firstPositive(values ...float64) float64 {
 }
 
 func (s *Service) identifyAndRemember(source, title string, duration float64) (*protocol.Media, error) {
+	// A forced copy plays as the queue item it was chosen for.
+	if fingerprint := s.forcedFingerprint(source); fingerprint != "" {
+		if client, err := s.connected(); err == nil {
+			for _, item := range client.Snapshot().Playlist.Items {
+				if item.Media != nil && item.Media.Fingerprint == fingerprint {
+					return cloneStreamMedia(item.Media), nil
+				}
+			}
+		}
+	}
 	identity, err := mediaid.Inspect(source, title, duration)
 	if err != nil {
 		return nil, err
@@ -1181,11 +1191,15 @@ func (s *Service) identifyAndRemember(source, title string, duration float64) (*
 }
 
 // localCopy is a file known to hold a media fingerprint, with the size and
-// modification time it had when it was identified.
+// modification time it had when it was identified. A forced copy is one
+// the user chose for a queue item although it is a different file, such as
+// another release of the same film: it plays for this user only and is
+// never shared or reported to the room as the item's file.
 type localCopy struct {
 	path     string
 	size     int64
 	modified time.Time
+	forced   bool
 }
 
 func (s *Service) rememberSource(fingerprint, source string) {
@@ -1206,23 +1220,51 @@ func (s *Service) rememberSource(fingerprint, source string) {
 // identified is forgotten, so playback falls back to a stream instead of
 // failing, and the queue shows the item as missing.
 func (s *Service) localSource(fingerprint string) string {
+	path, _ := s.localCopyOf(fingerprint)
+	return path
+}
+
+// sharableSource is localSource without forced copies: the files that are
+// what the room thinks they are, which alone may be shared, reported as
+// available, or measured for the queue.
+func (s *Service) sharableSource(fingerprint string) string {
+	if path, forced := s.localCopyOf(fingerprint); !forced {
+		return path
+	}
+	return ""
+}
+
+func (s *Service) localCopyOf(fingerprint string) (string, bool) {
 	if fingerprint == "" {
-		return ""
+		return "", false
 	}
 	s.mu.RLock()
 	known, ok := s.sources[fingerprint]
 	s.mu.RUnlock()
 	if !ok {
-		return ""
+		return "", false
 	}
 	if info, err := os.Stat(known.path); err == nil && info.Mode().IsRegular() && info.Size() == known.size && info.ModTime().Equal(known.modified) {
-		return known.path
+		return known.path, known.forced
 	}
 	s.mu.Lock()
 	if s.sources[fingerprint] == known {
 		delete(s.sources, fingerprint)
 	}
 	s.mu.Unlock()
+	return "", false
+}
+
+// forcedFingerprint returns the queue fingerprint a forced copy at path
+// stands in for.
+func (s *Service) forcedFingerprint(path string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for fingerprint, known := range s.sources {
+		if known.forced && known.path == path {
+			return fingerprint
+		}
+	}
 	return ""
 }
 
@@ -1249,10 +1291,122 @@ func (s *Service) PlaylistAvailability() map[string]bool {
 	if client == nil {
 		return result
 	}
+	// The room learns only of the files that are what the queue says: a
+	// forced copy is not one friends could be streamed.
+	shared := make(map[string]bool)
 	for _, item := range client.Snapshot().Playlist.Items {
-		result[item.ID] = item.URL != "" || item.Media != nil && s.localSource(item.Media.Fingerprint) != ""
+		path, forced := "", false
+		if item.Media != nil {
+			path, forced = s.localCopyOf(item.Media.Fingerprint)
+		}
+		result[item.ID] = item.URL != "" || path != ""
+		shared[item.ID] = item.URL != "" || path != "" && !forced
 	}
-	s.publishAvailability(client, result)
+	s.publishAvailability(client, shared)
+	return result
+}
+
+// ForcePlaylistItemFile plays source for a queue item although it is not
+// the item's file, as when friends have different releases of the same
+// film. The player follows the room's position in it like any copy, so it
+// stays in sync when both files share a timeline. It plays for this user
+// only: it is never shared or reported to the room as the item's file. A
+// file that does match is simply located.
+func (s *Service) ForcePlaylistItemFile(itemID, source string) error {
+	client, err := s.connected()
+	if err != nil {
+		return err
+	}
+	var wanted *protocol.PlaylistItem
+	for index, item := range client.Snapshot().Playlist.Items {
+		if item.ID == itemID {
+			wanted = &client.Snapshot().Playlist.Items[index]
+			break
+		}
+	}
+	if wanted == nil || wanted.Media == nil || wanted.URL != "" || wanted.Media.Fingerprint == "" {
+		return errors.New("only a file in the queue can be played from another file")
+	}
+	identity, err := mediaid.Inspect(source, wanted.Label, wanted.Media.DurationSeconds)
+	if err != nil {
+		return err
+	}
+	if identity.Path == "" {
+		return errors.New("choose a file on this device")
+	}
+	if identity.Media.Fingerprint == wanted.Media.Fingerprint {
+		return s.LocatePlaylistItem(itemID, source)
+	}
+	info, err := os.Stat(identity.Path)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("choose a file on this device")
+	}
+	s.mu.Lock()
+	s.sources[wanted.Media.Fingerprint] = localCopy{path: identity.Path, size: info.Size(), modified: info.ModTime(), forced: true}
+	stream, sessionCtx := s.stream, s.sessionCtx
+	// The item reloads from the chosen file if it is playing.
+	if s.selectedItem == itemID {
+		s.selectedItem, s.selectedItemIdentity = "", ""
+	}
+	s.mu.Unlock()
+	if stream != nil && stream.media.Fingerprint == wanted.Media.Fingerprint {
+		s.retireStream(client, stream, nil)
+	}
+	s.PlaylistAvailability()
+	if sessionCtx != nil {
+		s.applySelectedPlaylist(sessionCtx, client)
+	}
+	return nil
+}
+
+// StopForcingPlaylistItemFile forgets the file chosen for a queue item with
+// ForcePlaylistItemFile.
+func (s *Service) StopForcingPlaylistItemFile(itemID string) error {
+	client, err := s.connected()
+	if err != nil {
+		return err
+	}
+	for _, item := range client.Snapshot().Playlist.Items {
+		if item.ID != itemID || item.Media == nil {
+			continue
+		}
+		s.mu.Lock()
+		forced := s.sources[item.Media.Fingerprint].forced
+		if forced {
+			delete(s.sources, item.Media.Fingerprint)
+			if s.selectedItem == itemID {
+				s.selectedItem, s.selectedItemIdentity = "", ""
+			}
+		}
+		sessionCtx := s.sessionCtx
+		s.mu.Unlock()
+		if forced {
+			s.PlaylistAvailability()
+			if sessionCtx != nil {
+				s.applySelectedPlaylist(sessionCtx, client)
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// ForcedPlaylistFiles names, by queue item, the files chosen with
+// ForcePlaylistItemFile.
+func (s *Service) ForcedPlaylistFiles() map[string]string {
+	result := make(map[string]string)
+	client, err := s.connected()
+	if err != nil {
+		return result
+	}
+	for _, item := range client.Snapshot().Playlist.Items {
+		if item.Media == nil {
+			continue
+		}
+		if path, forced := s.localCopyOf(item.Media.Fingerprint); forced {
+			result[item.ID] = filepath.Base(path)
+		}
+	}
 	return result
 }
 

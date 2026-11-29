@@ -236,6 +236,18 @@ func (d *Desktop) LocatePlaylistItem(itemID, source string) error {
 	return d.service.LocatePlaylistItem(itemID, source)
 }
 
+// ForcePlaylistItemFile plays a file that is not the queue item's own for
+// it, on this device only.
+func (d *Desktop) ForcePlaylistItemFile(itemID, source string) error {
+	return d.service.ForcePlaylistItemFile(itemID, source)
+}
+
+func (d *Desktop) StopForcingPlaylistItemFile(itemID string) error {
+	return d.service.StopForcingPlaylistItemFile(itemID)
+}
+
+func (d *Desktop) ForcedPlaylistFiles() map[string]string { return d.service.ForcedPlaylistFiles() }
+
 func (d *Desktop) OfferPlaylistStream(itemID string) error {
 	return d.service.OfferPlaylistStream(itemID)
 }
