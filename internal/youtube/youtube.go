@@ -44,6 +44,9 @@ type Info struct {
 	Qualities []Quality `json:"qualities"`
 	Segments  []Segment `json:"sponsorBlockSegments"`
 	Backend   string    `json:"backend"`
+	// Selected is the quality chosen to play, when the video was resolved
+	// for playback.
+	Selected *Quality `json:"selected,omitempty"`
 }
 
 type Stream struct {
@@ -51,6 +54,19 @@ type Stream struct {
 	VideoURL    string
 	AudioURL    string
 	CombinedURL string
+	// Quality is the quality of the video stream, when known.
+	Quality Quality
+	// combinedQuality is the quality of CombinedURL.
+	combinedQuality Quality
+}
+
+// withSelected returns the stream with its quality recorded in its details.
+func (s Stream) withSelected() Stream {
+	if s.Quality.Height > 0 {
+		quality := s.Quality
+		s.Info.Selected = &quality
+	}
+	return s
 }
 
 type commandRunner func(context.Context, string, ...string) ([]byte, error)
@@ -236,7 +252,7 @@ func (r *Resolver) Resolve(ctx context.Context, source string, height int) (Stre
 	if stream.VideoURL == "" && stream.CombinedURL == "" {
 		return Stream{}, errors.New("yt-dlp returned no playable video stream")
 	}
-	return stream, nil
+	return stream.withSelected(), nil
 }
 
 // ResolveFallback mirrors Faro's proven recovery path: the web_safari client
@@ -252,7 +268,11 @@ func (r *Resolver) ResolveFallback(ctx context.Context, source string, height in
 	if stream.CombinedURL == "" {
 		return Stream{}, errors.New("yt-dlp web_safari fallback returned no combined video stream")
 	}
-	return stream, nil
+	if stream.VideoURL != "" {
+		// Only the combined stream plays in the fallback.
+		stream.Quality = stream.combinedQuality
+	}
+	return stream.withSelected(), nil
 }
 
 type extractAttempt struct {
@@ -401,6 +421,9 @@ type extractOutput struct {
 	IsLive           bool             `json:"is_live"`
 	LiveStatus       string           `json:"live_status"`
 	Duration         float64          `json:"duration"`
+	Height           float64          `json:"height"`
+	FPS              float64          `json:"fps"`
+	Dynamic          string           `json:"dynamic_range"`
 	Thumbnail        string           `json:"thumbnail"`
 	URL              string           `json:"url"`
 	VCodec           string           `json:"vcodec"`
@@ -441,6 +464,7 @@ func infoFrom(metadata extractOutput, executable string) Info {
 
 func streamFrom(metadata extractOutput, height int) Stream {
 	var result Stream
+	var videoQuality Quality
 	for _, format := range metadata.RequestedFormats {
 		if format.HasDRM || format.URL == "" {
 			continue
@@ -449,23 +473,23 @@ func streamFrom(metadata extractOutput, height int) Stream {
 		hasAudio := format.ACodec != "" && format.ACodec != "none"
 		switch {
 		case hasVideo && hasAudio:
-			result.CombinedURL = format.URL
+			result.CombinedURL, result.combinedQuality = format.URL, format.quality()
 		case hasVideo:
-			result.VideoURL = format.URL
+			result.VideoURL, videoQuality = format.URL, format.quality()
 		case hasAudio:
 			result.AudioURL = format.URL
 		}
 	}
 	if result.VideoURL == "" && result.CombinedURL == "" && metadata.URL != "" {
+		top := extractFormat{Height: metadata.Height, FPS: metadata.FPS, Dynamic: metadata.Dynamic}
 		if metadata.VCodec != "" && metadata.VCodec != "none" && metadata.ACodec != "" && metadata.ACodec != "none" {
-			result.CombinedURL = metadata.URL
+			result.CombinedURL, result.combinedQuality = metadata.URL, top.quality()
 		} else {
-			result.VideoURL = metadata.URL
+			result.VideoURL, videoQuality = metadata.URL, top.quality()
 		}
 	}
-	var fallbackURL string
-	var fallbackHeight float64 = -1
-	var fallbackFPS float64 = -1
+	var fallback extractFormat
+	fallback.Height, fallback.FPS = -1, -1
 	for _, format := range metadata.Formats {
 		if format.HasDRM || format.URL == "" || format.VCodec == "" || format.VCodec == "none" || format.ACodec == "" || format.ACodec == "none" {
 			continue
@@ -473,14 +497,26 @@ func streamFrom(metadata extractOutput, height int) Stream {
 		if height > 0 && format.Height > float64(height) {
 			continue
 		}
-		if format.Height > fallbackHeight || (format.Height == fallbackHeight && format.FPS > fallbackFPS) {
-			fallbackURL, fallbackHeight, fallbackFPS = format.URL, format.Height, format.FPS
+		if format.Height > fallback.Height || (format.Height == fallback.Height && format.FPS > fallback.FPS) {
+			fallback = format
 		}
 	}
-	if result.CombinedURL == "" {
-		result.CombinedURL = fallbackURL
+	if result.CombinedURL == "" && fallback.URL != "" {
+		result.CombinedURL, result.combinedQuality = fallback.URL, fallback.quality()
+	}
+	result.Quality = videoQuality
+	if result.VideoURL == "" {
+		result.Quality = result.combinedQuality
 	}
 	return result
+}
+
+// quality describes a video format as the quality menu does.
+func (f extractFormat) quality() Quality {
+	if f.Height <= 0 {
+		return Quality{}
+	}
+	return Quality{Height: int(f.Height), FPS: int(f.FPS + 0.5), HDR: f.Dynamic != "" && f.Dynamic != "SDR"}
 }
 
 var errRateLimited = errors.New("YouTube is limiting requests from this network (HTTP 429); try again in a few minutes")

@@ -109,7 +109,34 @@ func (s *Service) invalidateMediaLocked() uint64 {
 	s.selectedItem, s.selectedItemIdentity = "", ""
 	s.currentSource, s.currentPlayerSource = "", ""
 	s.sponsorSegments, s.lastSponsorEnd = nil, 0
+	s.setYouTubePlayingLocked(nil)
 	return s.mediaGen
+}
+
+// setYouTubePlayingLocked records the quality of the YouTube link the player
+// shows, nil when it shows none, and tells the page.
+func (s *Service) setYouTubePlayingLocked(playing *YouTubePlaying) {
+	if playing == nil && s.youtubePlaying == nil {
+		return
+	}
+	s.youtubePlaying = playing
+	event := Event{Kind: "youtube", YouTube: &YouTubePlaying{}}
+	if playing != nil {
+		copied := *playing
+		event.YouTube = &copied
+	}
+	// The page is told outside the lock held here.
+	go s.sink(event)
+}
+
+// YouTubePlaying returns the quality of the YouTube link the player shows.
+func (s *Service) YouTubePlaying() YouTubePlaying {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.youtubePlaying == nil {
+		return YouTubePlaying{}
+	}
+	return *s.youtubePlaying
 }
 
 // publishMedia tells the room what this participant's player shows. gen is
@@ -209,6 +236,11 @@ func (s *Service) commitSourceLocked(result loadResult) uint64 {
 	s.lastSponsorEnd = 0
 	s.mediaGen++
 	s.currentLive = result.info.Live
+	if youtube.IsURL(result.source) {
+		s.setYouTubePlayingLocked(&YouTubePlaying{Source: result.source, Quality: result.info.Selected})
+	} else {
+		s.setYouTubePlayingLocked(nil)
+	}
 	if result.info.Live && youtube.IsURL(result.source) {
 		s.followLiveChatLocked(result.source)
 	} else {
@@ -877,9 +909,7 @@ func (s *Service) openPlayerSource(ctx context.Context, mediaPlayer player.Playe
 	if !youtube.IsURL(source) {
 		return youtube.Info{}, "", mediaPlayer.Open(ctx, source)
 	}
-	s.mu.RLock()
-	height := s.youtubeQualities[source]
-	s.mu.RUnlock()
+	height := s.youtubeHeight(source)
 	stream, err := s.youtube.Resolve(ctx, source, height)
 	if err != nil {
 		return youtube.Info{}, "", err
@@ -947,13 +977,49 @@ func (s *Service) SetYouTubeQuality(source string, height int) error {
 	if !youtube.IsURL(source) {
 		return errors.New("a YouTube URL is required")
 	}
-	if height < 0 || height > 8640 {
+	if validHeight(height) != height {
 		return errors.New("YouTube quality must be Auto or a valid video height")
 	}
 	s.mu.Lock()
-	s.youtubeQualities[source] = height
+	if height == 0 {
+		delete(s.youtubeQualities, source)
+	} else {
+		s.youtubeQualities[source] = height
+	}
 	s.mu.Unlock()
 	return nil
+}
+
+// SetYouTubeMaxQuality caps the quality of YouTube links left on Auto, from
+// the next link opened on. 0 leaves it uncapped. A quality chosen for a
+// particular link still applies to it.
+func (s *Service) SetYouTubeMaxQuality(height int) error {
+	if validHeight(height) != height {
+		return errors.New("the YouTube quality limit must be a valid video height")
+	}
+	s.mu.Lock()
+	s.youtubeMaxHeight = height
+	s.mu.Unlock()
+	return nil
+}
+
+// youtubeHeight is the most video height to play source at; 0 is the best.
+func (s *Service) youtubeHeight(source string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if height := s.youtubeQualities[source]; height > 0 {
+		return height
+	}
+	return s.youtubeMaxHeight
+}
+
+// validHeight returns height when it is a usable video height or 0 (Auto),
+// and -1 otherwise.
+func validHeight(height int) int {
+	if height < 0 || height > 8640 {
+		return -1
+	}
+	return height
 }
 
 // ChangeYouTubeQuality reloads the video playing at another quality. The

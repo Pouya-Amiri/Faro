@@ -42,6 +42,17 @@ type Preferences struct {
 	ChatOverlay  bool `json:"chatOverlay"`
 	// StreamCacheLimit is passed to SetStreamCacheLimit.
 	StreamCacheLimit int64 `json:"streamCacheLimit"`
+	// YouTubeMaxHeight caps the quality of YouTube links left on Auto; 0
+	// leaves it uncapped.
+	YouTubeMaxHeight int `json:"youtubeMaxHeight"`
+	// YouTubeQualities are the qualities chosen for particular links.
+	YouTubeQualities map[string]int `json:"youtubeQualities,omitempty"`
+}
+
+// YouTubePlaying is the quality of the YouTube link the player shows.
+type YouTubePlaying struct {
+	Source  string           `json:"source"`
+	Quality *youtube.Quality `json:"quality,omitempty"`
 }
 
 type Event struct {
@@ -55,6 +66,7 @@ type Event struct {
 	Stream          *StreamStatus             `json:"stream,omitempty"`
 	StreamChat      *StreamChat               `json:"streamChat,omitempty"`
 	Sync            *SyncStatus               `json:"sync,omitempty"`
+	YouTube         *YouTubePlaying           `json:"youtube,omitempty"`
 	ServerNowUnixMs int64                     `json:"serverNowUnixMs,omitempty"`
 }
 
@@ -208,6 +220,8 @@ type Service struct {
 	manualSource            string
 	currentPlayerSource     string
 	youtubeQualities        map[string]int
+	youtubeMaxHeight        int
+	youtubePlaying          *YouTubePlaying
 	sponsorBlock            bool
 	sponsorSegments         []youtube.Segment
 	lastSponsorEnd          float64

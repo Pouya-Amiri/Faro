@@ -16,6 +16,7 @@ import (
 	"github.com/Pouya-Amiri/Faro/internal/protocol"
 	tailcattransport "github.com/Pouya-Amiri/Faro/internal/streamtransport/tailcat"
 	"github.com/Pouya-Amiri/Faro/internal/syncer"
+	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
 func (s *Service) Connect(request ConnectionRequest) error {
@@ -67,6 +68,14 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	if preferences := request.Preferences; preferences != nil {
 		s.sponsorBlock, s.autoOffer = preferences.SponsorBlock, preferences.AutoOffer
 		s.streamCache = cacheOptions(preferences.StreamCacheLimit)
+		if height := validHeight(preferences.YouTubeMaxHeight); height >= 0 {
+			s.youtubeMaxHeight = height
+		}
+		for source, height := range preferences.YouTubeQualities {
+			if youtube.IsURL(source) && validHeight(height) == height {
+				s.youtubeQualities[source] = height
+			}
+		}
 	}
 	welcome := client.Welcome()
 	s.sessionCtx, s.cancel, s.client, s.player, s.sync = ctx, cancel, client, nil, nil

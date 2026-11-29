@@ -181,3 +181,21 @@ func TestResolverFindsToolsInstalledAfterStart(t *testing.T) {
 		t.Fatalf("installed tools were not found: %#v", support)
 	}
 }
+
+func TestStreamReportsTheQualityItPlays(t *testing.T) {
+	adaptive := streamFrom(extractOutput{RequestedFormats: []extractFormat{
+		{URL: "video", Height: 2160, FPS: 59.94, VCodec: "av01", ACodec: "none", Dynamic: "HDR10"},
+		{URL: "audio", VCodec: "none", ACodec: "opus"},
+	}}, 0).withSelected()
+	if adaptive.Info.Selected == nil || *adaptive.Info.Selected != (Quality{Height: 2160, FPS: 60, HDR: true}) {
+		t.Fatalf("adaptive quality = %#v", adaptive.Info.Selected)
+	}
+	combined := streamFrom(extractOutput{URL: "combined", Height: 720, FPS: 30, VCodec: "h264", ACodec: "aac"}, 0).withSelected()
+	if combined.Info.Selected == nil || combined.Info.Selected.Height != 720 || combined.CombinedURL != "combined" {
+		t.Fatalf("combined stream = %#v", combined)
+	}
+	unknown := streamFrom(extractOutput{URL: "combined", VCodec: "h264", ACodec: "aac"}, 0).withSelected()
+	if unknown.Info.Selected != nil {
+		t.Fatalf("a quality was made up: %#v", unknown.Info.Selected)
+	}
+}

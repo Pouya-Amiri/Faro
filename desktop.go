@@ -181,6 +181,13 @@ func (d *Desktop) ChangeYouTubeQuality(source string, height int) error {
 	return d.service.ChangeYouTubeQuality(source, height)
 }
 
+func (d *Desktop) SetYouTubeMaxQuality(height int) error {
+	return d.service.SetYouTubeMaxQuality(height)
+}
+
+// YouTubePlaying returns the quality of the YouTube link the player shows.
+func (d *Desktop) YouTubePlaying() app.YouTubePlaying { return d.service.YouTubePlaying() }
+
 func (d *Desktop) SetSponsorBlockEnabled(enabled bool) {
 	d.service.SetSponsorBlockEnabled(enabled)
 }
