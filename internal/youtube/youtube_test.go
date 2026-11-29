@@ -246,3 +246,24 @@ func TestDetectBrowsersFindsFlatpakAndForkProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestYtDlpVersionComparesWithTheNewestRelease(t *testing.T) {
+	for _, test := range []struct {
+		a, b string
+		want int
+	}{{"2026.11.23", "2026.12.01", -1}, {"2026.11.23", "2026.11.23", 0}, {"2026.11.25.123456", "2026.11.23", 1}, {"2026.09.05", "2026.10.07", -1}} {
+		if got := compareVersions(test.a, test.b); got != test.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", test.a, test.b, got, test.want)
+		}
+	}
+	match := ytDlpBuildPattern.FindStringSubmatch("[debug] yt-dlp version stable@2026.11.23 from yt-dlp/yt-dlp [696c0673e] (zip)")
+	if match == nil || match[1] != "2026.11.23" || match[2] != "zip" {
+		t.Fatalf("build line = %q", match)
+	}
+	if command := updateCommand("/home/user/.local/pipx/venvs/yt-dlp/bin/yt-dlp", "pip"); command != "pipx upgrade yt-dlp" {
+		t.Fatalf("pipx update = %q", command)
+	}
+	if command := updateCommand("/usr/bin/yt-dlp", "linux"); command != "" {
+		t.Fatalf("a packaged yt-dlp got %q", command)
+	}
+}

@@ -105,3 +105,17 @@ func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source 
 		s.log("youtube: could not add the duration of a queued link: %v", err)
 	}
 }
+
+// YtDlpVersion reports the installed yt-dlp's version and, when checkLatest
+// is set, whether GitHub has a newer release.
+func (s *Service) YtDlpVersion(checkLatest bool) (youtube.YtDlpVersion, error) {
+	versions, supported := s.youtube.(interface {
+		YtDlpVersion(context.Context, bool) (youtube.YtDlpVersion, error)
+	})
+	if !supported {
+		return youtube.YtDlpVersion{}, errors.New("yt-dlp versions are not available")
+	}
+	ctx, cancel := context.WithTimeout(s.root, time.Minute)
+	defer cancel()
+	return versions.YtDlpVersion(ctx, checkLatest)
+}

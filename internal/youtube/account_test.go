@@ -287,3 +287,22 @@ func TestCheckAccountStopsBeforeContactingYouTube(t *testing.T) {
 		t.Fatal("yt-dlp was left running past the start of extraction")
 	}
 }
+
+func TestLatestYtDlpReleaseIsCached(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = writer.Write([]byte(`{"tag_name":"2026.12.01","html_url":"https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.01"}`))
+	}))
+	defer server.Close()
+	check := versionCheck{endpoint: server.URL, client: server.Client()}
+	for range 2 {
+		latest, releaseURL, err := check.latestRelease(context.Background())
+		if err != nil || latest != "2026.12.01" || !strings.HasSuffix(releaseURL, "/2026.12.01") {
+			t.Fatalf("latest = %q, %q, %v", latest, releaseURL, err)
+		}
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("GitHub was asked %d times", requests.Load())
+	}
+}

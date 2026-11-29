@@ -84,6 +84,8 @@ type Resolver struct {
 	// account is the YouTube sign-in yt-dlp uses, if any.
 	account Account
 	cache   inspections
+	// versions caches the installed and newest yt-dlp versions.
+	versions versionCheck
 	// oembedURL and httpClient replace YouTube's oEmbed endpoint in tests.
 	oembedURL  string
 	httpClient *http.Client

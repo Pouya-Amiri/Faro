@@ -188,6 +188,12 @@ func (d *Desktop) SetYouTubeMaxQuality(height int) error {
 // YouTubePlaying returns the quality of the YouTube link the player shows.
 func (d *Desktop) YouTubePlaying() app.YouTubePlaying { return d.service.YouTubePlaying() }
 
+// YtDlpVersion reports the installed yt-dlp and, with checkLatest, whether
+// a newer release exists.
+func (d *Desktop) YtDlpVersion(checkLatest bool) (youtube.YtDlpVersion, error) {
+	return d.service.YtDlpVersion(checkLatest)
+}
+
 // YouTubeBrowsers lists the browser profiles on this device that a YouTube
 // sign-in can be read from.
 func (d *Desktop) YouTubeBrowsers() []youtube.DetectedBrowser { return youtube.DetectBrowsers() }
