@@ -63,6 +63,10 @@ type hub struct {
 	streaming           *protocol.MediaStreamPolicy
 	// bans holds each room's bans by room ID; see banLocked.
 	bans map[string][]banEntry
+	// owners holds owner capabilities chosen ahead of time, by room ID: a
+	// room opened again by the Faro that hosts it keeps its owner, whoever
+	// rejoins first.
+	owners map[string][sha256.Size]byte
 }
 
 type joinResult struct {
@@ -113,11 +117,17 @@ func (h *hub) join(s *session, hello protocol.Hello, welcome func(joinResult)) e
 		if len(h.rooms) >= h.maxRooms {
 			return invalid("server_full", "the server has reached its active room limit")
 		}
-		ownerToken, err = randomToken()
-		if err != nil {
-			return fmt.Errorf("generate owner capability: %w", err)
+		if digest, reserved := h.owners[roomID]; reserved {
+			// Its owner holds the capability already; whoever opens the
+			// room is not made its owner.
+			r = newRoom(roomID, digest)
+		} else {
+			ownerToken, err = randomToken()
+			if err != nil {
+				return fmt.Errorf("generate owner capability: %w", err)
+			}
+			r = newRoom(roomID, sha256.Sum256([]byte(ownerToken)))
 		}
-		r = newRoom(roomID, sha256.Sum256([]byte(ownerToken)))
 		h.syncBansLocked(r)
 		h.rooms[roomID] = r
 	}
@@ -144,6 +154,17 @@ func (h *hub) join(s *session, hello protocol.Hello, welcome func(joinResult)) e
 	welcome(joinResult{participant: p, room: r, ownerToken: ownerToken, snapshot: r.snapshot(p.state.ID, s.supports(protocol.CapabilityMediaStreamV1))})
 	broadcast(existing, protocol.TypeParticipantsUpdated, participantsOf(r))
 	return nil
+}
+
+// reserveOwner makes ownerToken the owner capability of the room roomID
+// whenever it is opened from now on.
+func (h *hub) reserveOwner(roomID, ownerToken string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.owners == nil {
+		h.owners = make(map[string][sha256.Size]byte)
+	}
+	h.owners[roomID] = sha256.Sum256([]byte(ownerToken))
 }
 
 func (h *hub) leave(p *participant) {

@@ -786,3 +786,30 @@ func TestUnchangedMediaIsNotBroadcastAgain(t *testing.T) {
 		t.Fatalf("the same media was broadcast %d times", updates)
 	}
 }
+
+// A room its hosting Faro opens again keeps its owner: whoever rejoins
+// first is a member, and the owner's capability makes them owner.
+func TestReservedOwnerKeepsTheRoomWhoeverRejoinsFirst(t *testing.T) {
+	h := newHub(10, 10)
+	h.reserveOwner("movie", "owner-capability")
+	guest, err := testJoin(h, testSession("guest"), protocol.Hello{Name: "Guest", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if guest.participant.state.Role == protocol.RoleOwner || guest.ownerToken != "" {
+		t.Fatalf("the first to rejoin became owner: %+v, token %q", guest.participant.state, guest.ownerToken)
+	}
+	owner, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Host", Room: "movie", OwnerToken: "owner-capability"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner.participant.state.Role != protocol.RoleOwner {
+		t.Fatalf("the owner rejoined as %q", owner.participant.state.Role)
+	}
+	if _, err := testJoin(h, testSession("other"), protocol.Hello{Name: "Other", Room: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if other := h.rooms["other"]; other == nil || other.ownerDigest == sha256.Sum256([]byte("owner-capability")) {
+		t.Fatal("the reservation applied to another room")
+	}
+}

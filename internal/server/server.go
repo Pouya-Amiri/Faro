@@ -215,3 +215,12 @@ func publicAddress(publicHost, listenAddress string) (string, error) {
 	}
 	return net.JoinHostPort(host, port), nil
 }
+
+// ReserveOwner makes ownerToken the owner capability of the room roomID,
+// for a room opened again by the Faro that hosts it: its owner keeps the
+// room whoever rejoins it first.
+func (s *Server) ReserveOwner(roomID, ownerToken string) {
+	if ownerToken != "" {
+		s.hub.reserveOwner(roomID, ownerToken)
+	}
+}
