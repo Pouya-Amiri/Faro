@@ -1755,10 +1755,12 @@ func TestViewerSwitchesToAnotherFileAFriendHas(t *testing.T) {
 	if err := host.SetPlaylist([]PlaylistInput{{Label: "First", Source: first}, {Label: "Second", Source: second}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := viewer.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The queue reaches the viewer a moment after the host sets it.
+	var snapshot protocol.Snapshot
+	waitFor(t, "the viewer did not receive the queue", func() bool {
+		snapshot, err = viewer.Snapshot()
+		return err == nil && len(snapshot.Playlist.Items) == 2
+	})
 	streaming := func(fingerprint string) func() bool {
 		return func() bool {
 			viewer.mu.RLock()
