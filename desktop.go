@@ -60,6 +60,10 @@ func (d *Desktop) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	} else {
 		d.diagnostics.Printf("identity: %v", err)
 	}
+	// Rooms this device owns or hosted are remembered beside the identity.
+	if root, err := os.UserConfigDir(); err == nil {
+		d.service.SetStateDirectory(filepath.Join(root, "faro"))
+	}
 	d.restoreYouTubeAccount()
 	d.startUpdates()
 	return nil
@@ -241,8 +245,6 @@ func (d *Desktop) PlaylistAvailability() map[string]bool { return d.service.Play
 func (d *Desktop) IndexMediaDirectory(directory string) (int, error) {
 	return d.service.IndexMediaDirectory(directory)
 }
-
-func (d *Desktop) OwnerInvite() (string, error) { return d.service.OwnerInvite() }
 
 func (d *Desktop) ParticipantInvite() (string, error) { return d.service.ParticipantInvite() }
 

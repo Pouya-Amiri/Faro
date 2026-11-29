@@ -1787,9 +1787,6 @@ func TestLeaveRoomForgetsInvites(t *testing.T) {
 		t.Fatalf("invite unavailable before leaving: %v", err)
 	}
 	service.LeaveRoom()
-	if value, err := service.OwnerInvite(); err == nil {
-		t.Fatalf("owner invite still available after leaving: %q", value)
-	}
 	if value, err := service.ParticipantInvite(); err == nil {
 		t.Fatalf("invite still available after leaving: %q", value)
 	}

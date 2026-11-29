@@ -229,6 +229,8 @@ type Service struct {
 	currentSource           string
 	manualSource            string
 	currentPlayerSource     string
+	stateMu                 sync.Mutex
+	stateDir                string
 	youtubeQualities        map[string]int
 	youtubeMaxHeight        int
 	youtubePlaying          *YouTubePlaying

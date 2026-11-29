@@ -42,13 +42,28 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	attempt := s.connectAttempt
 	s.connectCancel = cancel
 	s.mu.Unlock()
-	client, err := faroclient.Connect(ctx, faroclient.Config{
-		DialContext: tailcattransport.RoomDialer(parsed.Tailcat),
-		Address:     parsed.Address, Fingerprint: parsed.Fingerprint,
-		JoinToken: parsed.JoinToken, OwnerToken: parsed.OwnerToken,
-		Name: request.Name, Room: parsed.Room, ClientVersion: request.ClientVersion,
-		Capabilities: roomCapabilities, Identity: s.identity,
-	})
+	// A room this device owns is rejoined as its owner, whatever invite
+	// leads there. A remembered capability the room no longer accepts, as
+	// when it closed and someone else opened it again, is forgotten.
+	ownerToken := parsed.OwnerToken
+	if ownerToken == "" {
+		ownerToken = s.savedOwnerToken(parsed)
+	}
+	connect := func(ownerToken string) (*faroclient.Client, error) {
+		return faroclient.Connect(ctx, faroclient.Config{
+			DialContext: tailcattransport.RoomDialer(parsed.Tailcat),
+			Address:     parsed.Address, Fingerprint: parsed.Fingerprint,
+			JoinToken: parsed.JoinToken, OwnerToken: ownerToken,
+			Name: request.Name, Room: parsed.Room, ClientVersion: request.ClientVersion,
+			Capabilities: roomCapabilities, Identity: s.identity,
+		})
+	}
+	client, err := connect(ownerToken)
+	if err != nil && ownerToken != "" && parsed.OwnerToken == "" && rejectedOwnerToken(err) {
+		s.rememberOwnerToken(parsed, "")
+		ownerToken = ""
+		client, err = connect("")
+	}
 	s.mu.Lock()
 	current := s.connectAttempt == attempt && ctx.Err() == nil
 	if s.connectAttempt == attempt {
@@ -87,7 +102,7 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	s.invite = parsed
 	s.ownerToken = welcome.OwnerToken
 	if s.ownerToken == "" {
-		s.ownerToken = parsed.OwnerToken
+		s.ownerToken = ownerToken
 	}
 	s.lastPlayer = player.State{}
 	s.lastRemoteRevision = 0
@@ -104,6 +119,9 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	s.mu.Unlock()
 	if request.Preferences != nil {
 		s.SetChatOverlayEnabled(request.Preferences.ChatOverlay)
+	}
+	if ownerToken := s.currentOwnerToken(); ownerToken != "" {
+		s.rememberOwnerToken(parsed, ownerToken)
 	}
 	s.log("room: connected")
 	go s.consumeClient(ctx, client)
@@ -378,6 +396,17 @@ func (s *Service) reconnect(ctx context.Context, failed *faroclient.Client) {
 			Name: request.Name, Room: parsed.Room, ClientVersion: request.ClientVersion,
 			Capabilities: roomCapabilities, Identity: s.identity,
 		})
+		if err != nil && ownerToken != "" && rejectedOwnerToken(err) {
+			// The room closed and someone else opened it again: rejoin it
+			// as a member rather than not at all.
+			s.rememberOwnerToken(parsed, "")
+			s.mu.Lock()
+			if s.sessionCtx == ctx {
+				s.ownerToken = ""
+			}
+			s.mu.Unlock()
+			continue
+		}
 		if err != nil {
 			if message, permanent := permanentConnectFailure(err); permanent {
 				s.emitConnection("disconnected", attempt, message)
@@ -405,6 +434,9 @@ func (s *Service) reconnect(ctx context.Context, failed *faroclient.Client) {
 			s.ownerToken = welcome.OwnerToken
 		}
 		s.mu.Unlock()
+		if welcome.OwnerToken != "" {
+			s.rememberOwnerToken(parsed, welcome.OwnerToken)
+		}
 		if mediaPlayer != nil && !streamInterrupted {
 			stateCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			state, stateErr := mediaPlayer.State(stateCtx)
@@ -725,8 +757,6 @@ func permanentConnectFailure(err error) (string, bool) {
 	switch rejected.Code {
 	case "unauthorized":
 		return "This invite no longer works; the host may have restarted hosting. Ask for a new invite to rejoin.", true
-	case "invalid_owner_token":
-		return "This room now has a different owner, so the owner invite no longer works. Rejoin with a regular invite.", true
 	case protocol.ErrorBanned:
 		return "You were banned from this room.", true
 	}

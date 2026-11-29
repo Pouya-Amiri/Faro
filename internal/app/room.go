@@ -344,22 +344,6 @@ func (s *Service) SetRate(rate float64) error {
 	return client.SetPlayback(protocol.PlaybackSet{PositionSeconds: state.PositionSeconds, Paused: state.Paused, Rate: rate})
 }
 
-func (s *Service) OwnerInvite() (string, error) {
-	s.mu.RLock()
-	value, ownerToken, hosted := s.invite, s.ownerToken, s.serverStatus
-	s.mu.RUnlock()
-	if hosted.Running && hosted.ShareInvite != "" {
-		if shared, err := invite.Parse(hosted.ShareInvite); err == nil {
-			value = shared
-		}
-	}
-	if value.Address == "" {
-		return "", errors.New("not connected")
-	}
-	value.OwnerToken = ownerToken
-	return invite.Format(value)
-}
-
 func (s *Service) ParticipantInvite() (string, error) {
 	s.mu.RLock()
 	value, hosted := s.invite, s.serverStatus

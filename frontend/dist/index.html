@@ -252,11 +252,7 @@
         <!-- Top App Command Bar -->
         <header class="app-command-bar">
           <div class="command-bar-left">
-            <button id="room-chip" class="btn btn-secondary room-selector-btn" type="button" aria-haspopup="menu" aria-label="Room options" title="Room actions">
-              <span class="room-hash">#</span>
-              <span id="room-name" class="room-title">room</span>
-              <svg viewBox="0 0 12 12" width="10" height="10" class="dropdown-chevron" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
+            <span id="room-name" class="room-title room-label" title="Room name">room</span>
 
             <span class="command-separator" aria-hidden="true"></span>
 
@@ -536,17 +532,6 @@
           <button id="clear-playlist" class="popover-btn danger-item" role="menuitem">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M5 6v7h6V6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Clear Queue</span>
-          </button>
-        </div>
-
-        <div id="room-menu" class="popover-menu hidden" role="menu">
-          <button id="copy-room-name" class="popover-btn">
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="4" y="4" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 11H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
-            <span>Copy Room Name</span>
-          </button>
-          <button id="owner-invite" class="popover-btn hidden">
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 2a3 3 0 0 0-3 3c0 1.2.7 2.2 1.7 2.7L6 14h4l-.7-6.3A3 3 0 0 0 8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Copy Owner Recovery Invite</span>
           </button>
         </div>
 
@@ -940,7 +925,6 @@
                   <div class="pref-button-cluster">
                     <button id="reconnect" class="btn btn-secondary" type="button">Reconnect Current Session</button>
                     <button id="settings-copy-invite" class="btn btn-secondary" type="button">Copy Invite</button>
-                    <button id="settings-owner-invite" class="btn btn-secondary hidden" type="button">Copy Owner Recovery Invite</button>
                   </div>
 
                   <div class="session-info-list" aria-label="Connection information">

@@ -809,8 +809,6 @@ function render() {
   const me = self(), allowed = canControl();
 
   renderRoomModeButton();
-  $("owner-invite").classList.toggle("hidden", me?.role !== "owner");
-  $("settings-owner-invite").classList.toggle("hidden", me?.role !== "owner");
 
   const media = me?.media || snapshot.participants.find((person) => person.media)?.media;
   // Position and speed are not shared in a live broadcast; only play/pause.
@@ -2213,9 +2211,9 @@ async function copyText(value, success) {
   } catch (error) { showError(error); return false; }
 }
 
-async function copyInvite(owner = false) {
+async function copyInvite() {
   try {
-    await copyText(await invoke(owner ? "OwnerInvite" : "ParticipantInvite"), owner ? "Owner recovery invite copied" : "Invite link copied");
+    await copyText(await invoke("ParticipantInvite"), "Invite link copied");
   } catch (error) { showError(error); }
 }
 
@@ -2644,10 +2642,8 @@ $("playback-rate").onchange = (event) => {
 $("previous-media").onclick = () => playPlaylist(snapshot.playlist.selected - 1);
 $("next-media").onclick = () => playPlaylist(snapshot.playlist.selected + 1);
 
-$("copy-invite").onclick = () => hosted.running && hosted.shareInvite ? copyText(hosted.shareInvite, "Invite copied") : copyInvite(false);
+$("copy-invite").onclick = () => hosted.running && hosted.shareInvite ? copyText(hosted.shareInvite, "Invite copied") : copyInvite();
 $("settings-copy-invite").onclick = () => $("copy-invite").click();
-$("owner-invite").onclick = () => copyInvite(true);
-$("settings-owner-invite").onclick = () => copyInvite(true);
 $("stop-server").onclick = () => { closePopovers(); leaveRoomWithConfirmation().catch(showError); };
 
 // Playlist wiring
@@ -2994,8 +2990,6 @@ document.addEventListener("keydown", (event) => {
     : event.key === "ArrowDown" ? (position + 1) % items.length : (position <= 0 ? items.length - 1 : position - 1);
   items[next].focus();
 }, true);
-$("room-chip").onclick = (event) => { event.stopPropagation(); togglePopover($("room-menu"), $("room-chip")); };
-$("copy-room-name").onclick = () => { closePopovers(); copyText(snapshot.room.id, "Room name copied"); };
 function openPreferences() {
   renderConnectionInfo();
   void refreshTrayStatus();
@@ -3851,11 +3845,9 @@ document.addEventListener("contextmenu", (event) => {
   }
 
   if (event.target.closest("#inspector-participants-panel") && snapshot) {
-    const owner = self()?.role === "owner";
     open([
       ...copySelection,
       menuButton("Copy invite link", act(() => $("copy-invite").click())),
-      owner ? menuButton("Copy owner recovery invite", act(() => copyInvite(true))) : null,
       menuSeparator(),
       ...roomModeMenuItems()
     ]);
@@ -3888,7 +3880,6 @@ document.addEventListener("contextmenu", (event) => {
     open([
       ...copySelection,
       menuButton("Copy invite link", act(() => $("copy-invite").click())),
-      menuButton("Copy room name", act(() => $("copy-room-name").click())),
       menuSeparator(),
       menuButton("Server & session info…", act(() => $("stats-open-session").click())),
       menuButton("Preferences…", act(openPreferences), { hint: "Ctrl+," }),

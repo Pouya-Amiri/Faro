@@ -489,8 +489,6 @@ svg { display: block; flex: 0 0 auto; }
   gap: 12px; padding: 0 10px; 
 }
 .command-bar-left, .command-bar-right { min-width: 0; display: flex; align-items: center; }
-.room-selector-btn { justify-content: flex-start; }
-.room-hash { color: var(--text-muted); }
 .room-title { overflow: hidden; text-overflow: ellipsis; }
 .dropdown-chevron { color: var(--text-muted); }
 .connection-status::before {
@@ -923,9 +921,7 @@ body[data-platform="mac"] .window-drag-region { right: 0; }
   background: color-mix(in srgb, var(--panel-alt), transparent 12%);
   border-bottom: .5px solid var(--line);
 }
-.room-selector-btn { border-color: transparent; background: transparent; box-shadow: none; font-size: var(--fs-lg); font-weight: 600; }
-.room-selector-btn:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
-.room-hash { display: none; }
+.room-label { display: block; min-width: 0; padding: 0 8px; color: var(--text); font-size: var(--fs-lg); font-weight: 600; white-space: nowrap; user-select: text; }
 .connection-status { gap: 6px; }
 .connection-status::before { display: none; }
 
@@ -1237,7 +1233,7 @@ input[type="number"] { appearance: textfield; }
 .command-bar-left,
 .command-bar-right { gap: 5px; }
 .app-command-bar .btn { min-height: 32px; }
-.room-selector-btn { max-width: 240px; }
+.room-label { max-width: 240px; }
 .connection-status { min-height: 28px; padding: 0 8px; }
 .command-separator { width: 1px; height: 26px; flex: 0 0 1px; margin: 0 3px; background: var(--line); }
 .session-pill {
