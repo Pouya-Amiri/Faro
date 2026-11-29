@@ -37,6 +37,12 @@ let wheelAudioIdleTimer = 0;
 let addingPlaylistURL = false;
 // What this device lacks to play YouTube links; problem is "" when nothing.
 let youtubeSupport = { ytDlp: "", runtime: "", problem: "" };
+// The quality of the YouTube link the player shows, from the backend.
+let youtubePlaying = { source: "", quality: null };
+// The installed yt-dlp and whether a newer release exists.
+let ytDlpVersion = null;
+let ytDlpVersionError = "";
+let ytDlpVersionLoad = null;
 let streamingAvailable = false;
 // Whether the room's server can ban people.
 let bansAvailable = false;
@@ -205,7 +211,7 @@ const pauseIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"
 
 const defaultPreferences = {
   theme: "system", compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
-  pauseOnLeave: false, sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, name: "", player: "mpv", executable: "",
+  pauseOnLeave: false, sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
   playerArgs: "", publicHost: "localhost", listenAddress: ":8999", room: "watch"
 };
 let preferences = loadPreferences();
@@ -496,6 +502,10 @@ function applyPreferences() {
   }
   if ($("pause-on-leave")) $("pause-on-leave").checked = Boolean(preferences.pauseOnLeave);
   if ($("sponsorblock-enabled")) $("sponsorblock-enabled").checked = preferences.sponsorBlock !== false;
+  if ($("youtube-max-quality")) {
+    $("youtube-max-quality").value = String(youtubeMaxHeight());
+    $("youtube-max-quality")._syncCustomSelect?.();
+  }
   if ($("auto-offer-enabled")) $("auto-offer-enabled").checked = preferences.autoOffer !== false;
   if ($("chat-overlay-enabled")) $("chat-overlay-enabled").checked = preferences.chatOverlay !== false;
   if ($("check-updates")) $("check-updates").checked = preferences.checkUpdates !== false;
@@ -1692,6 +1702,7 @@ function renderPlaylist() {
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem,
+    youtubePlaying, youtubeMaxHeight(),
     snapshot.participants.map((person) => [person.id, person.availableMedia])
   ]);
   if (key === playlistRenderKey && list.childElementCount === items.length) return;
@@ -1727,6 +1738,8 @@ function renderPlaylist() {
     const status = document.createElement("span");
     status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
     status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file" : fromFriend ? "Streams from a friend" : "Choose a local copy";
+    const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
+    if (playingQuality) status.textContent = `Online video · ${playingQuality}`;
     if (isYouTubeURL(item.url) && youtubeSupport.problem) {
       row.classList.add("needs-file");
       status.className = "queue-status-tag missing";
@@ -1745,8 +1758,17 @@ function renderPlaylist() {
 
     if (isYouTubeURL(item.url)) {
       // Quality is a personal preference, so it stays available in moderated rooms.
-      const qualityButton = actionButton("Quality", () => showYouTubeQualityMenu(qualityButton, item.url), false, `YouTube quality: ${savedYouTubeQuality(item.url) ? `${savedYouTubeQuality(item.url)}p` : "Auto"}`);
+      const qualityButton = actionButton("Quality", () => showYouTubeQualityMenu(qualityButton, item.url), false, youtubeQualityTitle(item.url, playingQuality));
       qualityButton.setAttribute("aria-haspopup", "menu");
+      // The button names the quality: the one playing, else the one chosen.
+      const shown = playingQuality || (savedYouTubeQuality(item.url) ? `${savedYouTubeQuality(item.url)}p` : "");
+      if (shown) {
+        const text = document.createElement("span");
+        text.className = "queue-quality-label";
+        text.textContent = shown.replace(/ HDR$/, "");
+        qualityButton.replaceChildren(text);
+        qualityButton.classList.add("has-label");
+      }
       actions.append(qualityButton);
     }
     if (!local && item.media) {
@@ -1852,6 +1874,40 @@ async function youtubeInfo(source) {
 
 function savedYouTubeQuality(source) {
   return Number(preferences.youtubeQualities?.[source] || 0);
+}
+
+// Only the qualities chosen for a link are kept; Auto is the default.
+function savedYouTubeQualities() {
+  return Object.fromEntries(Object.entries(preferences.youtubeQualities || {}).filter(([source, height]) => isYouTubeURL(source) && Number(height) > 0).map(([source, height]) => [source, Number(height)]));
+}
+
+function youtubeMaxHeight() {
+  const height = Number(preferences.youtubeMaxHeight) || 0;
+  return height > 0 && height <= 8640 ? height : 0;
+}
+
+function youtubeQualityLabel(quality) {
+  if (!quality?.height) return "";
+  return `${quality.height}p${quality.fps > 30 ? quality.fps : ""}${quality.hdr ? " HDR" : ""}`;
+}
+
+// The quality the player shows for source, if it plays now.
+function youtubePlayingQuality(source) {
+  return source && youtubePlaying.source === source ? youtubeQualityLabel(youtubePlaying.quality) : "";
+}
+
+function applyYouTubePlaying(playing) {
+  youtubePlaying = { source: playing?.source || "", quality: playing?.quality || null };
+  if (snapshot) renderPlaylist();
+}
+
+function youtubeAutoLabel() {
+  return youtubeMaxHeight() ? `Auto (up to ${youtubeMaxHeight()}p)` : "Auto";
+}
+
+function youtubeQualityTitle(source, playing) {
+  const chosen = savedYouTubeQuality(source) ? `${savedYouTubeQuality(source)}p` : youtubeAutoLabel();
+  return playing ? `YouTube quality: ${chosen} · playing ${playing}` : `YouTube quality: ${chosen}`;
 }
 
 async function prepareYouTubeSource(source) {
@@ -1961,7 +2017,9 @@ async function showYouTubeQualityMenu(button, source) {
   try { info = await youtubeInfo(source); }
   catch (error) { closePopovers(); showError(error); return; }
   const current = savedYouTubeQuality(source);
-  const choices = [{ height: 0, label: "Auto" }, ...(info.qualities || []).map((quality) => ({
+  const playing = youtubePlayingQuality(source);
+  const autoLabel = current === 0 && playing ? `${youtubeAutoLabel()} · playing ${playing}` : youtubeAutoLabel();
+  const choices = [{ height: 0, label: autoLabel }, ...(info.qualities || []).map((quality) => ({
     height: quality.height,
     label: `${quality.height}p${quality.fps > 30 ? quality.fps : ""}${quality.hdr ? " HDR" : ""}`
   }))];
@@ -2113,6 +2171,7 @@ async function enterRoom(request) {
     await invoke("Connect", { ...request, preferences: {
       sponsorBlock: preferences.sponsorBlock !== false, autoOffer: preferences.autoOffer !== false,
       chatOverlay: preferences.chatOverlay !== false, streamCacheLimit: streamCacheLimit(),
+      youtubeMaxHeight: youtubeMaxHeight(), youtubeQualities: savedYouTubeQualities(),
     } });
   } catch (error) {
     if (epoch === roomEpoch) roomOpen = false;
@@ -2129,6 +2188,7 @@ async function enterRoom(request) {
   // discovery in the background and refresh availability as results arrive.
   void indexSavedDirectories();
   void refreshYouTubeSupport();
+  invoke("YouTubePlaying").then(applyYouTubePlaying, () => {});
   addPendingLaunchPaths();
 }
 
@@ -3739,6 +3799,7 @@ function receive(event) {
     syncStatus = { state: event.sync.state || "idle", driftSeconds: Number(event.sync.driftSeconds) || 0 };
     if (snapshot) renderSyncBadge();
   }
+  if (event.youtube) applyYouTubePlaying(event.youtube);
   if (event.wheel) showWheel(event.wheel, event.serverNowUnixMs);
   if (event.streamChat) receiveStreamChat(event.streamChat);
   if (event.chat) addChat(event.chat);
