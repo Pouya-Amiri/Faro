@@ -1764,7 +1764,16 @@ function renderPlaylist() {
 
     row.append(handle, indexBadge, metaCol, duration, actions);
 
-    row.ondblclick = () => { if (allowed && isPlaylistItemPlayable(item)) playPlaylist(index); };
+    // Double-clicking a row does what its Play button does. Double-clicks on
+    // the row's own controls stay with those controls, and the item already
+    // selected resumes instead of being selected again, which would restart
+    // it from the beginning for everyone.
+    row.ondblclick = (event) => {
+      if (event.target.closest(".queue-row-actions, .queue-drag-handle")) return;
+      if (!canControl() || !isPlaylistItemPlayable(item)) return;
+      if (snapshot.playlist.selected !== index) playPlaylist(index);
+      else if (snapshot.playback.paused) invoke("SetPaused", false).catch(showError);
+    };
     handle.onpointerdown = (event) => beginPlaylistReorder(event, row, index, allowed);
 
     return row;
