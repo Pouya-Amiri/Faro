@@ -159,6 +159,9 @@ type LocalServerStatus struct {
 	ShareInvite   string `json:"shareInvite,omitempty"`
 	LocalInvite   string `json:"localInvite,omitempty"`
 	Fingerprint   string `json:"fingerprint,omitempty"`
+	// Resumed is set when the room was hosted again within a day, with the
+	// same invite as before.
+	Resumed bool `json:"resumed,omitempty"`
 }
 
 type TimelineSegment struct {
@@ -247,6 +250,8 @@ type Service struct {
 	serverCancel            context.CancelFunc
 	serverDone              chan struct{}
 	serverStatus            LocalServerStatus
+	hosting                 hosting
+	hostedQueueTimer        *time.Timer
 	streamFactory           streamtransport.Factory
 	streamPublisher         *mediastream.HostedPublisher
 	streamOfferID           string

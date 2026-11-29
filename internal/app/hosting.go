@@ -65,12 +65,18 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 	if err != nil {
 		return LocalServerStatus{}, fmt.Errorf("start local server: %w", err)
 	}
+	// A room hosted within the last day comes back with the same invite.
+	key := hostedRoomKey(request, peer)
+	kept, resumed := s.resumableRoom(key)
 	joinToken := ""
 	if request.Protected {
-		joinToken, err = secureToken()
-		if err != nil {
-			_ = listener.Close()
-			return LocalServerStatus{}, err
+		joinToken = kept.JoinToken
+		if joinToken == "" {
+			joinToken, err = secureToken()
+			if err != nil {
+				_ = listener.Close()
+				return LocalServerStatus{}, err
+			}
 		}
 	}
 	cfg := faroserver.DefaultConfig()
@@ -101,13 +107,20 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 		return LocalServerStatus{}, err
 	}
 	shareInvite := server.InviteURL()
+	roomIdentity := kept.Tailcat
 	if peer {
-		endpoint, startErr := tailcattransport.StartRoom(ctx, listener.Addr().String())
+		endpoint, started, startErr := tailcattransport.StartRoom(ctx, listener.Addr().String(), kept.Tailcat)
+		if startErr != nil && resumed {
+			// A damaged identity must not keep the room from opening.
+			endpoint, started, startErr = tailcattransport.StartRoom(ctx, listener.Addr().String(), tailcattransport.RoomIdentity{})
+			resumed = false
+		}
 		if startErr != nil {
 			cancel()
 			_ = listener.Close()
 			return LocalServerStatus{}, startErr
 		}
+		roomIdentity = started
 		shared, _ := invite.Parse(localURL)
 		shared.Address = "peer:8999"
 		shared.Tailcat = endpoint
@@ -120,8 +133,20 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 	}
 	status := LocalServerStatus{
 		Running: true, ListenAddress: listener.Addr().String(), ShareInvite: shareInvite,
-		LocalInvite: localURL, Fingerprint: server.Fingerprint(),
+		LocalInvite: localURL, Fingerprint: server.Fingerprint(), Resumed: resumed,
 	}
+	current := hosting{key: key, room: request.Room, fingerprint: server.Fingerprint()}
+	if resumed {
+		// The room's owner stays its owner, whoever rejoins first.
+		server.ReserveOwner(request.Room, s.savedOwnerToken(invite.Invite{Fingerprint: server.Fingerprint(), Room: request.Room}))
+		current.restore = kept.Queue
+	}
+	s.updateHostedRoom(key, func(room *hostedRoom) {
+		room.JoinToken, room.Tailcat, room.Seen = joinToken, roomIdentity, time.Now()
+		if !resumed {
+			room.Queue = nil
+		}
+	})
 	s.mu.Lock()
 	if ctx.Err() != nil {
 		s.mu.Unlock()
@@ -131,8 +156,10 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 	done := make(chan struct{})
 	s.localServer, s.serverCancel, s.serverStatus, s.serverStarting = server, cancel, status, false
 	s.serverDone = done
+	s.hosting = current
 	s.mu.Unlock()
 	started = true
+	go s.markHostedRoomSeen(key, ctx.Done())
 	go func() {
 		defer close(done)
 		defer cancel()
@@ -167,6 +194,7 @@ func (s *Service) StopServer() {
 	server, cancel, done := s.localServer, s.serverCancel, s.serverDone
 	s.localServer, s.serverCancel, s.serverDone = nil, nil, nil
 	s.serverStatus.Running = false
+	s.hosting = hosting{}
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()

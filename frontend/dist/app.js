@@ -2427,7 +2427,7 @@ function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Ca
 // Leaving a room this Faro hosts stops its server and disconnects everyone.
 async function confirmLeaveRoom() {
   if (!hosted.running) return true;
-  return askConfirmation("End the room?", "You are hosting this room. Leaving stops it and disconnects everyone watching.", "End room");
+  return askConfirmation("End the room?", "You are hosting this room. Leaving ends it for everyone watching, and its invites stop working.", "End room");
 }
 
 async function leaveRoomWithConfirmation() {
@@ -2560,6 +2560,7 @@ $("host-form").onsubmit = async (event) => {
       });
       startedServer = true;
       await enterRoom(connectionRequest("host", hosted.localInvite));
+      if (hosted.resumed) showToast("Hosting this room again with the same invite. Friends rejoin on their own.");
     } catch (error) {
       if (startedServer) {
         try { await invoke("StopServer"); } catch (_) {}
@@ -4078,7 +4079,7 @@ if (wails?.Events) {
     const hosting = Boolean(event.data?.hosting);
     if (event.data?.ask !== false) {
       const quit = await askConfirmation("Quit Faro?", hosting
-        ? "You are hosting this room. Quitting ends it for everyone watching."
+        ? "You are hosting this room. Quitting closes it for everyone watching until you host it again: within a day, it comes back with the same invite and its queue, and friends rejoin on their own."
         : "Quitting takes you out of the room.", "Quit", { remember: true });
       if (!quit) return;
       if ($("confirm-remember").checked) await setConfirmQuit(false).catch(showError);

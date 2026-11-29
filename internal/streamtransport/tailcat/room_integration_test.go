@@ -2,6 +2,7 @@ package tailcat
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"os"
@@ -27,9 +28,33 @@ func TestRoomDirectTransportIntegration(t *testing.T) {
 			io.Copy(conn, conn)
 		}
 	}()
-	address, err := StartRoom(ctx, listener.Addr().String())
+	// A room started again with its saved identity keeps its address, so
+	// invites made for it keep working.
+	roomCtx, stopRoom := context.WithCancel(ctx)
+	address, identity, err := StartRoom(roomCtx, listener.Addr().String(), RoomIdentity{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if identity.Key == "" || identity.PresharedKey == "" || identity.Region == nil {
+		t.Fatalf("the room's identity was not returned: %+v", identity)
+	}
+	stopRoom()
+	time.Sleep(time.Second)
+	// The identity is kept in a file between runs.
+	saved, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored RoomIdentity
+	if err := json.Unmarshal(saved, &restored); err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := StartRoom(ctx, listener.Addr().String(), restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != address {
+		t.Fatalf("the room's address changed when it started again:\n%s\n%s", address, again)
 	}
 	conn, err := RoomDialer(address)(ctx, "tcp", "peer:8999")
 	if err != nil {

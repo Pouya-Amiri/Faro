@@ -124,6 +124,7 @@ func (s *Service) Connect(request ConnectionRequest) error {
 		s.rememberOwnerToken(parsed, ownerToken)
 	}
 	s.log("room: connected")
+	go s.restoreHostedQueue(client)
 	go s.consumeClient(ctx, client)
 	go s.applySelectedPlaylist(ctx, client)
 	go s.reconcilePlaylistStreams(ctx, client)
@@ -203,6 +204,9 @@ func (s *Service) consumeClient(ctx context.Context, client *faroclient.Client) 
 			}
 			if event.Type == protocol.TypePlaylistUpdated || event.Type == protocol.TypeStateSnapshot || event.Type == protocol.TypeStreamOffersUpdated {
 				go s.reconcilePlaylistStreams(ctx, client)
+			}
+			if event.Type == protocol.TypePlaylistUpdated || event.Type == protocol.TypePlaybackUpdated {
+				s.keepHostedQueue(client)
 			}
 			switch event.Type {
 			case protocol.TypePlaylistUpdated, protocol.TypeStateSnapshot, protocol.TypeStreamOffersUpdated,
@@ -720,12 +724,35 @@ func (s *Service) InRoom() bool {
 	return s.sessionCtx != nil
 }
 
+// Shutdown leaves the room as Faro quits. A room this Faro hosts closes,
+// but is kept to be hosted again with the same invite.
 func (s *Service) Shutdown() {
-	s.LeaveRoom()
+	s.leaveRoom(true)
 }
 
+// LeaveRoom leaves the room on purpose. A room this Faro hosts closes for
+// good: its invites stop working.
 func (s *Service) LeaveRoom() {
+	s.leaveRoom(false)
+}
+
+func (s *Service) leaveRoom(keepHosted bool) {
 	s.Disconnect()
+	s.mu.Lock()
+	hosted := s.hosting
+	s.hosting = hosting{}
+	if s.hostedQueueTimer != nil {
+		s.hostedQueueTimer.Stop()
+		s.hostedQueueTimer = nil
+	}
+	s.mu.Unlock()
+	if hosted.key != "" {
+		if keepHosted {
+			s.updateHostedRoom(hosted.key, func(room *hostedRoom) { room.Seen = time.Now() })
+		} else {
+			s.updateHostedRoom(hosted.key, nil)
+		}
+	}
 	s.StopServer()
 	// Invites describe the room just left; copying one afterwards would hand
 	// out a stale (or, with the owner token, sensitive) link.
