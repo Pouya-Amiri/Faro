@@ -30,6 +30,7 @@ type Server struct {
 	hasJoinToken    bool
 
 	mu        sync.Mutex
+	closed    bool
 	listeners []net.Listener
 	sessions  map[*session]struct{}
 	byIP      map[string]int
@@ -98,6 +99,13 @@ func (s *Server) Serve(ctx context.Context) error {
 func (s *Server) ServeListener(ctx context.Context, listener net.Listener) error {
 	tlsListener := tls.NewListener(listener, s.identity.Config())
 	s.mu.Lock()
+	if s.closed {
+		// Closed before it began serving: Close has already run and would
+		// never close this listener.
+		s.mu.Unlock()
+		_ = listener.Close()
+		return nil
+	}
 	s.listeners = append(s.listeners, tlsListener)
 	s.mu.Unlock()
 	s.log.Info("Faro server listening", "address", listener.Addr().String(), "version", s.version, "tls", "1.3", "fingerprint", s.fingerprint)
@@ -161,6 +169,7 @@ func (s *Server) Close() error {
 	var result error
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
+		s.closed = true
 		for _, listener := range s.listeners {
 			result = errors.Join(result, listener.Close())
 		}
