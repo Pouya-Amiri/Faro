@@ -55,6 +55,16 @@ type YouTubePlaying struct {
 	Quality *youtube.Quality `json:"quality,omitempty"`
 }
 
+// pendingResume is a Play pressed for a queue item the player is still
+// opening. The room is resumed once the item is ready, so it starts from
+// the beginning instead of from wherever the room's clock got to while
+// yt-dlp resolved the link. revision is the room's playback revision when
+// Play was pressed: any change to playback since cancels the resume.
+type pendingResume struct {
+	itemID   string
+	revision uint64
+}
+
 type Event struct {
 	Kind            string                    `json:"kind"`
 	Snapshot        *protocol.Snapshot        `json:"snapshot,omitempty"`
@@ -222,6 +232,7 @@ type Service struct {
 	youtubeQualities        map[string]int
 	youtubeMaxHeight        int
 	youtubePlaying          *YouTubePlaying
+	pendingResume           *pendingResume
 	sponsorBlock            bool
 	sponsorSegments         []youtube.Segment
 	lastSponsorEnd          float64

@@ -387,7 +387,14 @@ func (s *Service) loadSelectedItem(client *faroclient.Client, plan selectedLoad)
 	// Playback may have changed while loading (notably when Pause is pressed
 	// just after a wheel spin). Re-read the authoritative state at the last
 	// possible moment and finish atomically with queued local controls.
-	if _, err := s.finishLoad(load, mediaPlayer, localClockSnapshot(client).Playback.Paused, nil); err != nil {
+	paused, publish := localClockSnapshot(client).Playback.Paused, (func(bool) error)(nil)
+	if s.takePendingResume(client, item.ID) {
+		// Play was pressed while the item was opening: the room starts now,
+		// from where it was paused, the beginning of the item.
+		paused = false
+		publish = func(finalPaused bool) error { return publishPaused(client, finalPaused) }
+	}
+	if _, err := s.finishLoad(load, mediaPlayer, paused, publish); err != nil {
 		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_sync", Message: err.Error()}})
 	}
 }

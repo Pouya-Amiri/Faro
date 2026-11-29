@@ -1885,7 +1885,9 @@ async function playPlaylist(index) {
   const epoch = roomEpoch;
   const current = () => generation === playGeneration && epoch === roomEpoch;
   try {
-    if (item.url) await prepareYouTubeSource(item.url);
+    // The backend needs this link's chosen quality before it opens it; its
+    // details are not needed to play it, so they are not waited for.
+    if (isYouTubeURL(item.url)) await invoke("SetYouTubeQuality", item.url, savedYouTubeQuality(item.url));
     if (!current()) return;
     // The ID picks the right item even if the queue moved meanwhile.
     await invoke("SelectPlaylist", index, item.id);

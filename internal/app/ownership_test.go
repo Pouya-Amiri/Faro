@@ -785,3 +785,83 @@ func TestStreamResumesThroughANewGrant(t *testing.T) {
 		t.Fatal("resuming replaced the stream instead of reconnecting its gateway")
 	}
 }
+
+// Play pressed while a YouTube link is still resolving starts the room only
+// once the link is open, from the beginning, instead of letting the room's
+// clock run while yt-dlp works and joining that far into the video.
+func TestPlayWaitsForTheSelectedLinkToOpen(t *testing.T) {
+	s := startRoomService(t)
+	resolver := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	if _, mediaPlayer, err := s.ensurePlayer(playerStartExplicit); err != nil {
+		t.Fatal(err)
+	} else if err := mediaPlayer.Open(context.Background(), "https://cdn.example.test/before"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.youtube = resolver
+	client := s.client
+	s.mu.Unlock()
+	link := "https://www.youtube.com/watch?v=abcdefghijk"
+	if err := s.SetPlaylist([]PlaylistInput{{URL: link, Label: "video"}, {URL: "https://example.test/other.mp4", Label: "other"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	<-resolver.entered
+	time.Sleep(200 * time.Millisecond)
+	if playback := client.Snapshot().Playback; !playback.Paused {
+		t.Fatalf("the room started while the link was still resolving: %#v", playback)
+	}
+	close(resolver.release)
+	waitFor(t, "the room did not start once the link opened", func() bool { return !client.Snapshot().Playback.Paused })
+	if playback := localClockSnapshot(client).Playback; playback.PositionSeconds > 1 {
+		t.Fatalf("the room started %.1fs into the video", playback.PositionSeconds)
+	}
+	s.mu.RLock()
+	mediaPlayer := s.player
+	s.mu.RUnlock()
+	if state, _ := mediaPlayer.State(context.Background()); state.Paused || state.Source != "https://cdn.example.test/old-video" {
+		t.Fatalf("the player did not play the link: %#v", state)
+	}
+	if playing := s.YouTubePlaying(); playing.Source != link {
+		t.Fatalf("the playing link was not recorded: %#v", playing)
+	}
+}
+
+// Pause pressed while the link is still resolving cancels the pending Play.
+func TestPauseCancelsAPlayWaitingForTheLink(t *testing.T) {
+	s := startRoomService(t)
+	resolver := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	if _, mediaPlayer, err := s.ensurePlayer(playerStartExplicit); err != nil {
+		t.Fatal(err)
+	} else if err := mediaPlayer.Open(context.Background(), "https://cdn.example.test/before"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.youtube = resolver
+	client := s.client
+	s.mu.Unlock()
+	if err := s.SetPlaylist([]PlaylistInput{{URL: "https://www.youtube.com/watch?v=abcdefghijk", Label: "video"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	<-resolver.entered
+	if err := s.SetPaused(true); err != nil {
+		t.Fatal(err)
+	}
+	close(resolver.release)
+	waitFor(t, "the link did not open", func() bool { return playerSource(s) == "https://cdn.example.test/old-video" })
+	time.Sleep(200 * time.Millisecond)
+	if playback := client.Snapshot().Playback; !playback.Paused {
+		t.Fatalf("a cancelled Play started the room: %#v", playback)
+	}
+}

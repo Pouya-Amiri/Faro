@@ -86,6 +86,13 @@ func (s *Service) LiftBan(banID string) error {
 func (s *Service) SetPaused(paused bool) error {
 	if !paused {
 		s.resumeStreamingIntent()
+		if s.deferResume() {
+			return nil
+		}
+	} else {
+		s.mu.Lock()
+		s.pendingResume = nil
+		s.mu.Unlock()
 	}
 	client, mediaPlayer, err := s.playerWithMedia()
 	if err != nil {
@@ -167,6 +174,58 @@ func (s *Service) playingLive() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.currentLive
+}
+
+// deferResume holds back a resume of a queue item the open player has not
+// loaded yet, such as one just selected. Resuming the room at once would
+// start its clock while yt-dlp resolves the link, which takes several
+// seconds, and the player would then join that far into the video. The
+// item's load resumes the room when the item is ready instead. It reports
+// whether the resume was deferred.
+func (s *Service) deferResume() bool {
+	client, err := s.connected()
+	if err != nil {
+		return false
+	}
+	snapshot := client.Snapshot()
+	item, ok := selectedPlaylistItem(snapshot.Playlist)
+	if !ok || !snapshot.Playback.Paused {
+		return false
+	}
+	source := item.URL
+	if source == "" && item.Media != nil {
+		source = s.localSource(item.Media.Fingerprint)
+	}
+	s.mu.Lock()
+	sessionCtx := s.sessionCtx
+	// Only a player that is open loads a selection on its own; with none,
+	// SetPaused opens it and resumes once the media is loaded.
+	if source == "" || sessionCtx == nil || s.player == nil || s.playerDismissed || item.ID == s.selectedItem {
+		s.mu.Unlock()
+		return false
+	}
+	s.pendingResume = &pendingResume{itemID: item.ID, revision: snapshot.Playback.Revision}
+	s.mu.Unlock()
+	// The selection's own event normally starts the load; this starts it
+	// when nothing else will, such as after an earlier load failed. A load
+	// of the item already under way is left to finish.
+	go s.startSelectedPlaylist(sessionCtx, client)
+	return true
+}
+
+// takePendingResume reports whether a deferred resume of itemID still
+// stands: nothing about playback changed since Play was pressed.
+func (s *Service) takePendingResume(client *faroclient.Client, itemID string) bool {
+	s.mu.Lock()
+	pending := s.pendingResume
+	if pending == nil || pending.itemID != itemID {
+		s.mu.Unlock()
+		return false
+	}
+	s.pendingResume = nil
+	s.mu.Unlock()
+	playback := client.Snapshot().Playback
+	return playback.Paused && playback.Revision == pending.revision
 }
 
 // publishPaused tells the room to pause or resume at its current position.
