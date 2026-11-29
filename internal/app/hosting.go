@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/Pouya-Amiri/Faro/internal/buildinfo"
 	"github.com/Pouya-Amiri/Faro/internal/invite"
@@ -127,12 +128,18 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 		_ = listener.Close()
 		return LocalServerStatus{}, ctx.Err()
 	}
+	done := make(chan struct{})
 	s.localServer, s.serverCancel, s.serverStatus, s.serverStarting = server, cancel, status, false
+	s.serverDone = done
 	s.mu.Unlock()
 	started = true
 	go func() {
+		defer close(done)
 		defer cancel()
 		err := server.ServeListener(ctx, listener)
+		// The address is free again once this returns, so the room can be
+		// hosted again on it straight away.
+		_ = listener.Close()
 		server.Wait()
 		s.mu.Lock()
 		if s.localServer == server {
@@ -153,10 +160,12 @@ func (s *Service) ServerStatus() LocalServerStatus {
 	return s.serverStatus
 }
 
+// StopServer closes the room this Faro hosts and returns once its address
+// is free, so it can be hosted again at once.
 func (s *Service) StopServer() {
 	s.mu.Lock()
-	server, cancel := s.localServer, s.serverCancel
-	s.localServer, s.serverCancel = nil, nil
+	server, cancel, done := s.localServer, s.serverCancel, s.serverDone
+	s.localServer, s.serverCancel, s.serverDone = nil, nil, nil
 	s.serverStatus.Running = false
 	s.mu.Unlock()
 	if cancel != nil {
@@ -164,6 +173,12 @@ func (s *Service) StopServer() {
 	}
 	if server != nil {
 		_ = server.Close()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 

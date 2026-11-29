@@ -245,6 +245,7 @@ type Service struct {
 	localServer             *faroserver.Server
 	serverStarting          bool
 	serverCancel            context.CancelFunc
+	serverDone              chan struct{}
 	serverStatus            LocalServerStatus
 	streamFactory           streamtransport.Factory
 	streamPublisher         *mediastream.HostedPublisher
