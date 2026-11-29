@@ -131,7 +131,14 @@ func launchArguments(operatingSystem string, address string, extra []string, ini
 		// window does not exist yet.
 		args = append(args, "--intf=luaintf", "--extraintf=qt")
 	}
-	args = append(args, "--lua-intf=cli", "--cli-host="+address, "--no-video-title-show")
+	args = append(args, "--lua-intf=cli", "--cli-host="+address, "--no-video-title-show",
+		// Media Faro opens must not start playing by itself: Faro sets the
+		// room's pause state once the file is aligned with the room. VLC's
+		// only pause command toggles, and a pause sent while VLC is still
+		// opening the file takes effect late while status keeps reporting
+		// playing, so a second pause toggled playback back on and Faro took
+		// it for the user resuming the whole room.
+		"--start-paused")
 	if operatingSystem != "darwin" {
 		// Faro needs a dedicated process so its control socket and lifecycle cannot
 		// be redirected to an unrelated VLC window by the user's one-instance

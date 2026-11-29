@@ -33,8 +33,16 @@ func TestVLCIntegrationOpenPauseSeekAndRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Paused || state.DurationSeconds < 3 {
+	// Faro starts playback itself once the media is aligned with the room.
+	if !state.Paused || state.DurationSeconds < 3 {
 		t.Fatalf("unexpected state after open: %+v", state)
+	}
+	if err := instance.SetPaused(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	state, err = instance.State(ctx)
+	if err != nil || state.Paused {
+		t.Fatalf("play was not observed: state=%+v err=%v", state, err)
 	}
 	if err := instance.SetPaused(ctx, true); err != nil {
 		t.Fatal(err)
