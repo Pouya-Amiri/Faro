@@ -53,16 +53,24 @@ func TestIINAUsesLongLivedCLIWrapperAndDedicatedIPC(t *testing.T) {
 }
 
 func TestIINAStartsAnIdleCoreWithoutMedia(t *testing.T) {
-	args := Config{Profile: ProfileIINA, ExtraArgs: []string{"--mpv-idle=no"}}.arguments("/tmp/faro.sock", "")
+	args := Config{Profile: ProfileIINA, ExtraArgs: []string{"--mpv-idle=no"}}.arguments("/tmp/faro-1/ipc.sock", "")
 	if !slices.Contains(args, "--mpv-idle=yes") || slices.Contains(args, "--mpv-idle=no") {
 		t.Fatalf("IINA arguments %v do not keep the player idle", args)
 	}
-	if args[len(args)-1] != iinaIdlePlaceholder {
-		t.Fatalf("IINA arguments %v do not end with the idle placeholder", args)
+	placeholder := iinaPlaceholder("/tmp/faro-1/ipc.sock")
+	if placeholder != "/tmp/faro-1/Faro.png" || args[len(args)-1] != placeholder {
+		t.Fatalf("IINA arguments %v do not end with the placeholder %q", args, placeholder)
 	}
-	withMedia := Config{Profile: ProfileIINA}.arguments("/tmp/faro.sock", "/media/film.mkv")
-	if slices.Contains(withMedia, iinaIdlePlaceholder) || withMedia[len(withMedia)-1] != "/media/film.mkv" {
-		t.Fatalf("IINA arguments %v should open only the requested media", withMedia)
+	withMedia := Config{Profile: ProfileIINA}.arguments("/tmp/faro-1/ipc.sock", "/media/film.mkv")
+	if withMedia[len(withMedia)-2] != "/media/film.mkv" || withMedia[len(withMedia)-1] != placeholder {
+		t.Fatalf("IINA arguments %v should open the media, then the placeholder", withMedia)
+	}
+	image := filepath.Join(t.TempDir(), "Faro.png")
+	if err := writeIINAPlaceholder(image); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(image); err != nil || info.Size() == 0 {
+		t.Fatalf("placeholder image was not written: %v", err)
 	}
 }
 

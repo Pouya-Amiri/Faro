@@ -75,11 +75,17 @@ type MPV struct {
 	loadMu    sync.Mutex
 	loaded    chan error
 
-	stateMu sync.RWMutex
-	state   player.State
-	events  *player.EventQueue
-	done    chan struct{}
-	once    sync.Once
+	// placeholder is the image IINA shows while no media is open, or "" for
+	// other players. See Config.arguments. onPlaceholder is set while it is
+	// what the player has loaded.
+	placeholder string
+
+	stateMu       sync.RWMutex
+	state         player.State
+	onPlaceholder bool
+	events        *player.EventQueue
+	done          chan struct{}
+	once          sync.Once
 }
 
 // write is one line for the control channel; writeLoop owns all writes.
@@ -116,6 +122,14 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 	if err != nil {
 		return nil, err
 	}
+	placeholder := ""
+	if cfg.Profile == ProfileIINA {
+		placeholder = iinaPlaceholder(ipcPath)
+		if err := writeIINAPlaceholder(placeholder); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("prepare IINA: %w", err)
+		}
+	}
 	// Player lifetime is owned by MPV.Close rather than exec.CommandContext.
 	// In particular, iina-cli is a wrapper around the real IINA process; a
 	// context cancellation would SIGKILL only the wrapper and orphan IINA.
@@ -146,6 +160,7 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 	}
 	instance := newMPV(stream, wedgedWriteTimeout)
 	instance.process, instance.cleanup, instance.killTree = command, cleanup, killTree
+	instance.placeholder = placeholder
 	go instance.readLoop()
 	go instance.waitLoop(processDone, output)
 	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active"} {
@@ -154,7 +169,39 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 			return nil, fmt.Errorf("observe mpv property %s: %w", property, err)
 		}
 	}
+	if placeholder != "" {
+		// IINA serves IPC before it opens the files it was started with, and
+		// would open the placeholder over media Faro opened meanwhile.
+		if err := instance.waitForPlaceholder(ctx); err != nil {
+			instance.Close()
+			return nil, fmt.Errorf("start IINA: %w", err)
+		}
+	}
 	return instance, nil
+}
+
+func (m *MPV) waitForPlaceholder(ctx context.Context) error {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for {
+		m.stateMu.RLock()
+		ready := m.onPlaceholder
+		m.stateMu.RUnlock()
+		if ready {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-m.done:
+			return errors.New("IINA closed while starting")
+		case <-timeout.C:
+			return errors.New("timed out waiting for IINA to open its window")
+		case <-ticker.C:
+		}
+	}
 }
 
 func isolateMPVNet(command *exec.Cmd, cleanup func()) (func(), error) {
@@ -221,9 +268,20 @@ func (m *MPV) State(ctx context.Context) (player.State, error) {
 	}
 	m.stateMu.RLock()
 	defer m.stateMu.RUnlock()
+	return m.visibleStateLocked(), nil
+}
+
+// visibleStateLocked returns a copy of the state, in which IINA's
+// placeholder appears as nothing loaded, as an idle mpv does.
+func (m *MPV) visibleStateLocked() player.State {
 	state := m.state
 	state.Chapters = append([]player.Chapter(nil), m.state.Chapters...)
-	return state, nil
+	if m.onPlaceholder || m.placeholder != "" && state.Title == filepath.Base(m.placeholder) {
+		state.Source, state.Title, state.Chapters = "", "", nil
+		state.PositionSeconds, state.DurationSeconds = 0, 0
+		state.Buffering = false
+	}
+	return state
 }
 
 func (m *MPV) SetPaused(ctx context.Context, paused bool) error {
@@ -287,6 +345,14 @@ func (m *MPV) openSource(ctx context.Context, source string) error {
 	if err := m.command(ctx, []any{"loadfile", source, "replace"}, nil); err != nil {
 		m.clearLoad(loaded)
 		return err
+	}
+	if m.placeholder != "" {
+		// IINA moves on to the placeholder when the media ends or fails to
+		// load, instead of going idle and closing its window.
+		if err := m.command(ctx, []any{"loadfile", m.placeholder, "append"}, nil); err != nil {
+			m.clearLoad(loaded)
+			return err
+		}
 	}
 	select {
 	case loadErr := <-loaded:
@@ -564,11 +630,13 @@ func (m *MPV) updateProperty(name string, raw any) player.State {
 			m.state.Buffering = false
 		}
 	}
+	if name == "path" {
+		m.onPlaceholder = m.placeholder != "" && m.state.Source == m.placeholder
+	}
 	if name == "time-pos" || m.state.ObservedAt.IsZero() {
 		m.state.ObservedAt = time.Now()
 	}
-	state := m.state
-	state.Chapters = append([]player.Chapter(nil), m.state.Chapters...)
+	state := m.visibleStateLocked()
 	m.stateMu.Unlock()
 	return state
 }

@@ -244,3 +244,77 @@ func TestPlaybackFailureAfterLoadingIsReported(t *testing.T) {
 		t.Fatal("a playback failure after loading was not reported")
 	}
 }
+
+func TestIINAPlaceholderIsReportedAsNothingLoaded(t *testing.T) {
+	instance := &MPV{events: player.NewEventQueue(), placeholder: "/tmp/faro-mpv-1/Faro.png", state: player.State{Rate: 1}}
+	instance.updateProperty("path", json.RawMessage(`"/media/film.mkv"`))
+	instance.updateProperty("media-title", json.RawMessage(`"film.mkv"`))
+	instance.updateProperty("duration", json.RawMessage(`5400`))
+	instance.updateProperty("time-pos", json.RawMessage(`5399`))
+	if state, _ := instance.State(context.Background()); state.Source != "/media/film.mkv" || state.DurationSeconds != 5400 {
+		t.Fatalf("media state = %+v", state)
+	}
+	// At the end of the file IINA moves on to the placeholder; its title may
+	// be reported before its path.
+	if state := instance.updateProperty("media-title", json.RawMessage(`"Faro.png"`)); state.Title != "" || state.Source != "" {
+		t.Fatalf("placeholder title was reported: %+v", state)
+	}
+	instance.updateProperty("path", json.RawMessage(`"/tmp/faro-mpv-1/Faro.png"`))
+	instance.updateProperty("time-pos", json.RawMessage(`0`))
+	state, _ := instance.State(context.Background())
+	if state.Source != "" || state.Title != "" || state.DurationSeconds != 0 || state.PositionSeconds != 0 {
+		t.Fatalf("placeholder state = %+v", state)
+	}
+	instance.updateProperty("path", json.RawMessage(`"/media/next.mkv"`))
+	instance.updateProperty("media-title", json.RawMessage(`"next.mkv"`))
+	if state, _ := instance.State(context.Background()); state.Source != "/media/next.mkv" || state.Title != "next.mkv" {
+		t.Fatalf("media after the placeholder = %+v", state)
+	}
+}
+
+func TestIINAOpenQueuesThePlaceholderAfterTheMedia(t *testing.T) {
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+	instance := newMPV(client, wedgedWriteTimeout)
+	instance.placeholder = "/tmp/faro-mpv-1/Faro.png"
+	go instance.readLoop()
+	t.Cleanup(func() { instance.Close() })
+	media := "https://example.com/film.mkv"
+	commands := make(chan []any, 16)
+	go func() {
+		reader := bufio.NewReader(server)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var request struct {
+				Command   []any `json:"command"`
+				RequestID int64 `json:"request_id"`
+			}
+			_ = json.Unmarshal(line, &request)
+			commands <- request.Command
+			reply := map[string]any{"request_id": request.RequestID, "error": "success"}
+			if len(request.Command) == 2 && request.Command[0] == "get_property" && request.Command[1] == "path" {
+				reply["data"] = media
+			}
+			data, _ := json.Marshal(reply)
+			_, _ = server.Write(append(data, '\n'))
+			if len(request.Command) == 3 && request.Command[2] == "append" {
+				_, _ = server.Write([]byte(`{"event":"file-loaded"}` + "\n"))
+			}
+		}
+	}()
+	if err := instance.Open(context.Background(), media); err != nil {
+		t.Fatal(err)
+	}
+	var loads [][]any
+	for len(commands) > 0 {
+		if command := <-commands; command[0] == "loadfile" {
+			loads = append(loads, command)
+		}
+	}
+	if len(loads) != 2 || loads[0][1] != media || loads[0][2] != "replace" || loads[1][1] != instance.placeholder || loads[1][2] != "append" {
+		t.Fatalf("loadfile commands = %v", loads)
+	}
+}

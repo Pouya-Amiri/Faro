@@ -1,6 +1,9 @@
 package mpv
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,18 +67,20 @@ func (c Config) arguments(ipcPath, initialSource string) []string {
 			"--keep-running",
 			"--no-stdin",
 			"--mpv-input-ipc-server="+ipcPath,
-			// IINA stays idle instead of closing its player when media ends
-			// or is stopped, like mpv with --idle below.
 			"--mpv-idle=yes",
+			// The placeholder image stays up until Faro opens media.
+			"--mpv-image-display-duration=inf",
 		)
-		if initialSource == "" {
-			// IINA creates its mpv core, and with it the IPC server, only
-			// when it is asked to open something; launched empty it shows
-			// just its welcome window and Faro would never connect. IINA
-			// discards this lavfi URL without a window or an error, leaving
-			// an idle core that Faro then controls.
-			args = append(args, iinaIdlePlaceholder)
+		if initialSource != "" {
+			args = append(args, initialSource)
 		}
+		// IINA creates its mpv core, and with it the IPC server, only when it
+		// opens something, and it shows its player window only for media it
+		// opened itself. It closes that window for good whenever the core goes
+		// idle, after which media plays without a window. So IINA is started
+		// with a placeholder image, which Faro keeps queued after every file
+		// it opens (see MPV.openSource) and reports as nothing loaded.
+		return append(args, iinaPlaceholder(ipcPath))
 	} else {
 		args = append(args,
 			"--idle=yes",
@@ -98,9 +103,22 @@ func (c Config) arguments(ipcPath, initialSource string) []string {
 	return args
 }
 
-// iinaIdlePlaceholder makes iina-cli start a player core without loading
-// any media. See Config.arguments.
-const iinaIdlePlaceholder = "av://lavfi:color=c=black:s=16x16"
+// iinaPlaceholder is the path of the image IINA shows while Faro has no
+// media open. It lives beside the IPC socket, in a directory private to one
+// player instance and removed with it.
+func iinaPlaceholder(ipcPath string) string {
+	return filepath.Join(filepath.Dir(ipcPath), "Faro.png")
+}
+
+// writeIINAPlaceholder writes a black 1280x720 image, which also gives IINA's
+// window a sensible size before the first media opens.
+func writeIINAPlaceholder(path string) error {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, 1280, 720))); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data.Bytes(), 0o600)
+}
 
 // iinaCLIOptions are iina-cli's own flags; everything else must reach IINA's
 // mpv core as --mpv-<option>.
