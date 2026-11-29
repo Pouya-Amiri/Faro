@@ -128,14 +128,25 @@ func stageBundle(ctx context.Context, source, staged string) error {
 }
 
 func replaceBundle(ctx context.Context, source, target string) error {
+	// Recorded first, so cleanupInstallation knows to look beside the app
+	// even if Faro stops before the staging directory is removed.
+	record := stagingRecord()
+	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(record, []byte(filepath.Dir(target)), 0o600); err != nil {
+		return err
+	}
 	staging, err := os.MkdirTemp(filepath.Dir(target), ".faro-update-")
 	if err != nil {
+		_ = os.Remove(record)
 		return err
 	}
 	keep := false
 	defer func() {
 		if !keep {
 			_ = os.RemoveAll(staging)
+			_ = os.Remove(record)
 		}
 	}()
 	// Cleanup reads this to tell whose backup a leftover staging holds.
@@ -216,25 +227,38 @@ func openDownload(file string) error {
 	return startDetached(exec.Command("/usr/bin/open", file))
 }
 
+// stagingRecord is the file naming the folder where an update is staging a
+// bundle. It is kept in Faro's own cache rather than found by listing the
+// folder that holds the app: when that is Documents, Downloads or Desktop,
+// listing it makes macOS ask for access to the folder at every launch.
+var stagingRecord = func() string { return filepath.Join(defaultCacheDir(), "staging") }
+
 // cleanupInstallation removes staging directories left beside the bundle by
 // an interrupted update. A staging directory that still holds a backup of a
 // bundle that is now missing is kept, since it is the only copy.
 func cleanupInstallation() {
-	current := detectInstallation()
-	if current.method != MethodMacApp {
-		return
+	record := stagingRecord()
+	folder, err := os.ReadFile(record)
+	if err != nil {
+		return // no update was interrupted
 	}
-	leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(current.target), ".faro-update-*"))
+	leftovers, _ := filepath.Glob(filepath.Join(string(folder), ".faro-update-*"))
+	kept := false
 	for _, leftover := range leftovers {
 		if _, err := os.Stat(filepath.Join(leftover, "previous.app")); err == nil {
 			owner, err := os.ReadFile(filepath.Join(leftover, stagingTargetFile))
 			if err != nil {
+				kept = true
 				continue
 			}
 			if _, err := os.Stat(string(owner)); err != nil {
+				kept = true
 				continue
 			}
 		}
 		_ = os.RemoveAll(leftover)
+	}
+	if !kept {
+		_ = os.Remove(record)
 	}
 }
