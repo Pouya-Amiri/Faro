@@ -22,6 +22,11 @@
     <id>io.github.pouya_amiri.Faro.desktop</id>
   </provides>
   <releases>
+    <release version="1.3.0" date="2026-11-29">
+      <description>
+        <p>YouTube videos play at 1440p and 2160p again, and start from the beginning instead of several seconds in. The queue shows the quality that actually plays, and Preferences → YouTube gathers every YouTube setting: a highest quality, who is signed in, browser profiles found on this device (Flatpak and Snap browsers and Firefox forks such as Zen included), and whether yt-dlp is up to date. A room hosted again within a day of quitting Faro comes back with the same invite and its queue, and friends rejoin on their own; Faro remembers the rooms you own, replacing the owner recovery invite. A queue item can be played from a different file of the same video, kept in sync by position. Double-clicking a queue item now does what its Play button does, and Play no longer fails on a file a friend is about to share. On macOS, media files open with Faro from Finder, Faro no longer asks for folder access at every launch, and IINA works as a player. VLC no longer resumes the room on its own or snaps back after a seek.</p>
+      </description>
+    </release>
     <release version="1.2.2" date="2026-11-20">
       <description>
         <p>Restores fast streaming of shared files, which a network stack change had slowed to a trickle after packet loss; both the person sharing and the person watching need this version. YouTube links are added to the queue at once, with their details following in the background. If YouTube asks to confirm you're not a bot, Preferences → YouTube can now use the YouTube sign-in from a browser or a cookies file. Slow starts are recorded in the diagnostics log, and dependencies are updated.</p>
