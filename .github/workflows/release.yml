@@ -26,6 +26,9 @@ jobs:
       version: ${{ steps.version.outputs.value }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The release notes compare this tag with the one before it.
+          fetch-depth: 0
 
       - name: Validate source version and tag
         id: version
@@ -42,6 +45,23 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
+      # Changes reach master as commits, not pull requests, so GitHub's
+      # generated notes would list nothing. The notes are the change list
+      # in the tagged version bump's commit message instead, or without
+      # one, the subjects of the commits since the previous tag.
+      - name: Write release notes
+        shell: bash
+        run: |
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          git log -1 --format=%b "$GITHUB_REF_NAME" | sed '/^[[:space:]]*$/d; /^Co-Authored-By:/Id' > notes.md
+          if [[ ! -s notes.md && -n "$previous" ]]; then
+            git log --no-merges --format='- %s' "${previous}..${GITHUB_REF_NAME}" > notes.md
+          fi
+          if [[ -n "$previous" ]]; then
+            printf '\n**Full changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous" "$GITHUB_REF_NAME" >> notes.md
+          fi
+          cat notes.md
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +72,7 @@ jobs:
               --draft \
               --verify-tag \
               --title "Faro ${{ steps.version.outputs.value }}" \
-              --generate-notes
+              --notes-file notes.md
           fi
 
   linux:
