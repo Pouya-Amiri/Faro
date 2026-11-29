@@ -302,28 +302,28 @@ func TestManualFileAfterYouTubeUsesNewIdentity(t *testing.T) {
 	}
 }
 
-func TestStreamExpectedWhenAFriendOffersOrHasTheFile(t *testing.T) {
+func TestAwaitingSharedCopyWhenAFriendOffersOrHasTheFile(t *testing.T) {
 	const fingerprint = "file-v1:abc"
 	base := protocol.Snapshot{SelfID: "me", Participants: []protocol.Participant{{ID: "me", AvailableMedia: []string{fingerprint}}, {ID: "friend"}}}
-	if streamExpected(base, fingerprint) {
+	if awaitingSharedCopy(base, fingerprint) {
 		t.Fatal("only this user has the file, so no stream can start")
 	}
-	if streamExpected(base, "") {
+	if awaitingSharedCopy(base, "") {
 		t.Fatal("an item without a fingerprint can't be streamed")
 	}
 	holder := base
 	holder.Participants = []protocol.Participant{{ID: "me"}, {ID: "friend", AvailableMedia: []string{fingerprint}}}
-	if !streamExpected(holder, fingerprint) {
+	if !awaitingSharedCopy(holder, fingerprint) {
 		t.Fatal("a friend with the file shares it automatically")
 	}
 	offered := base
 	offered.StreamOffers = []protocol.MediaStreamOffer{{ProviderID: "friend", Media: protocol.Media{Fingerprint: fingerprint}}}
-	if !streamExpected(offered, fingerprint) {
+	if !awaitingSharedCopy(offered, fingerprint) {
 		t.Fatal("a friend's offer, even a full or cooling one, is retried")
 	}
 	own := base
 	own.StreamOffers = []protocol.MediaStreamOffer{{ProviderID: "me", Media: protocol.Media{Fingerprint: fingerprint}}}
-	if streamExpected(own, fingerprint) {
+	if awaitingSharedCopy(own, fingerprint) {
 		t.Fatal("this user's own offer can't stream to them")
 	}
 }

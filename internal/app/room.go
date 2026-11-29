@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 	"time"
 
 	faroclient "github.com/Pouya-Amiri/Faro/internal/client"
@@ -116,8 +115,7 @@ func (s *Service) SetPaused(paused bool) error {
 				// A friend who has the file shares it automatically a moment after
 				// it is selected, and a failed offer is retried after a pause; the
 				// stream then starts on its own, so the resume stands meanwhile.
-				streams := client.Supports(protocol.CapabilityMediaStreamV1) && client.Welcome().Streaming != nil
-				if !requesting && (!streams || !streamExpected(client.Snapshot(), item.Media.Fingerprint)) {
+				if !requesting && !(s.StreamingAvailable() && awaitingSharedCopy(client.Snapshot(), item.Media.Fingerprint)) {
 					return errors.New("locate a local copy or ask someone to offer the selected item")
 				}
 			}
@@ -169,25 +167,6 @@ func (s *Service) playingLive() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.currentLive
-}
-
-// streamExpected reports whether another participant offers or has the file
-// with fingerprint, so a stream for it can start without this user's help.
-func streamExpected(snapshot protocol.Snapshot, fingerprint string) bool {
-	if fingerprint == "" {
-		return false
-	}
-	for _, offer := range snapshot.StreamOffers {
-		if offer.ProviderID != snapshot.SelfID && offer.Media.Fingerprint == fingerprint {
-			return true
-		}
-	}
-	for _, participant := range snapshot.Participants {
-		if participant.ID != snapshot.SelfID && slices.Contains(participant.AvailableMedia, fingerprint) {
-			return true
-		}
-	}
-	return false
 }
 
 // publishPaused tells the room to pause or resume at its current position.
