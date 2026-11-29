@@ -342,6 +342,25 @@ func (s *Service) observeLocalChange(current player.State) (bool, bool) {
 	previous := s.lastPlayer
 	s.lastPlayer = current
 	defer s.mu.Unlock()
+	return s.localChangeLocked(previous, current, true)
+}
+
+// unobservedLocalChange reports whether the player's current state holds a
+// local playback change that its events have not delivered yet. A player
+// that is polled for its state, such as VLC, reports a change only on its
+// next poll, so a correction made before then would undo the user's action.
+func (s *Service) unobservedLocalChange(current player.State) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed, _ := s.localChangeLocked(s.lastPlayer, current, false)
+	return changed
+}
+
+// localChangeLocked compares two player states and reports whether they
+// differ by a playback action of the local user, and whether that is a seek.
+// Changes Faro itself made are recognized by their expected values, which
+// are used up only when consume is set.
+func (s *Service) localChangeLocked(previous, current player.State, consume bool) (bool, bool) {
 	// A change of media is not a playback action: the jump to zero and the
 	// stop when a file ends must not seek or pause everyone else.
 	if s.openingMedia || time.Now().Before(s.suppressUntil) || previous.ObservedAt.IsZero() || current.Source != previous.Source {
@@ -363,15 +382,21 @@ func (s *Service) observeLocalChange(current player.State) (bool, bool) {
 	if time.Now().Before(s.expectedUntil) {
 		if pause && s.expectedPause != nil && current.Paused == *s.expectedPause {
 			pause = false
-			s.expectedPause = nil
+			if consume {
+				s.expectedPause = nil
+			}
 		}
 		if rate && s.expectedRate != nil && math.Abs(current.Rate-*s.expectedRate) < .005 {
 			rate = false
-			s.expectedRate = nil
+			if consume {
+				s.expectedRate = nil
+			}
 		}
 		if seek && s.expectedSeek != nil && math.Abs(current.PositionSeconds-*s.expectedSeek) < .75 {
 			seek = false
-			s.expectedSeek = nil
+			if consume {
+				s.expectedSeek = nil
+			}
 		}
 	}
 	return pause || rate || seek, seek

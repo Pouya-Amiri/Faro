@@ -243,6 +243,7 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 	defer s.syncApplyMu.Unlock()
 	s.mu.RLock()
 	controller := s.sync
+	mediaPlayer := s.player
 	blocked := s.openingMedia || s.localPlaybackPending
 	s.mu.RUnlock()
 	if blocked {
@@ -253,6 +254,13 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 	}
 	applyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	if mediaPlayer != nil {
+		// The user's own change wins: it is published once the player's
+		// next event delivers it, and the room is followed again after.
+		if state, err := mediaPlayer.State(applyCtx); err == nil && s.unobservedLocalChange(state) {
+			return nil
+		}
+	}
 	s.mu.RLock()
 	live := s.currentLive
 	s.mu.RUnlock()
