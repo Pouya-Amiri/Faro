@@ -58,6 +58,14 @@ func Executable(player, path string) (string, error) {
 		if found, lookErr := exec.LookPath(path); lookErr == nil {
 			return absolute(found), nil
 		}
+		// Apps opened from Finder or a desktop launcher get a minimal PATH
+		// without Homebrew and similar directories, so also try the places
+		// Find searches.
+		for _, candidate := range expandCandidates(platformCandidates(profile)) {
+			if filepath.Base(candidate) == path && usableFile(candidate) {
+				return absolute(candidate), nil
+			}
+		}
 		return "", fmt.Errorf("%q was not found on PATH; choose the %s executable", path, displayName(profile))
 	}
 	info, err := os.Stat(path)

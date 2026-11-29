@@ -98,6 +98,29 @@ func TestUsableFileRejectsNonExecutableFilesOnUnix(t *testing.T) {
 	}
 }
 
+func TestExecutableFindsCommandNameOutsideMinimalPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix install directories")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	launcher := filepath.Join(home, ".local", "bin", "mpv")
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(launcher, []byte("test launcher"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A system-wide installation, such as Homebrew's, is searched first.
+	if found, err := Executable("mpv", "mpv"); err != nil || filepath.Base(found) != "mpv" || !usableFile(found) {
+		t.Fatalf("Executable(command name) = %q, %v; want %q or a system mpv", found, err, launcher)
+	}
+	if _, err := Executable("mpv", "vlc"); err == nil {
+		t.Fatal("Executable accepted a command name that is not installed")
+	}
+}
+
 func TestExecutableValidatesChosenLauncher(t *testing.T) {
 	directory := t.TempDir()
 	name := "mpv"
