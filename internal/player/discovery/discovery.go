@@ -97,7 +97,7 @@ func Supported(player string) bool {
 // their preferred display order.
 func SupportedPlayers() []string {
 	result := make([]string, 0, 5)
-	for _, profile := range []string{"mpv", "mpv.net", "iina", "memento", "vlc"} {
+	for _, profile := range []string{"faro-player", "mpv", "mpv.net", "iina", "memento", "vlc"} {
 		if platformSupports(profile) {
 			result = append(result, profile)
 		}
@@ -139,6 +139,8 @@ func canonicalProfile(player string) (string, error) {
 		return "iina", nil
 	case "memento":
 		return "memento", nil
+	case "faro-player", "faroplayer", "faro player":
+		return "faro-player", nil
 	case "vlc":
 		return "vlc", nil
 	default:
@@ -154,6 +156,8 @@ func displayName(profile string) string {
 		return "VLC"
 	case "memento":
 		return "Memento"
+	case "faro-player":
+		return "Faro Player"
 	default:
 		return profile
 	}

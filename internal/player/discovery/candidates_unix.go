@@ -28,6 +28,7 @@ func platformCandidates(profile string) []string {
 	appImageNames := map[string][]string{
 		"mpv":     {"*[Mm][Pp][Vv]*.AppImage"},
 		"memento": {"*[Mm]emento*.AppImage"}, "vlc": {"*[Vv][Ll][Cc]*.AppImage"},
+		"faro-player": {"*[Ff]aro_[Pp]layer*.AppImage", "*[Ff]aro-[Pp]layer*.AppImage"},
 	}[profile]
 	for _, name := range appImageNames {
 		candidates = append(candidates, filepath.Join(home, "Applications", name), filepath.Join(home, ".local", "Applications", name))
@@ -39,11 +40,11 @@ func platformCandidates(profile string) []string {
 func bundleLaunchers(string) []string { return nil }
 
 func platformSupports(profile string) bool {
-	return profile == "mpv" || profile == "memento" || profile == "vlc"
+	return profile == "faro-player" || profile == "mpv" || profile == "memento" || profile == "vlc"
 }
 
 func platformExecutableNames(profile string) []string {
 	return map[string][]string{
-		"mpv": {"mpv"}, "memento": {"memento"}, "vlc": {"vlc", "cvlc"},
+		"mpv": {"mpv"}, "memento": {"memento"}, "vlc": {"vlc", "cvlc"}, "faro-player": {"faro-player"},
 	}[profile]
 }

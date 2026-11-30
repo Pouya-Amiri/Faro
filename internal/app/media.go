@@ -917,6 +917,9 @@ func (s *Service) openPlayerSource(ctx context.Context, mediaPlayer player.Playe
 		return youtube.Info{}, "", mediaPlayer.Open(ctx, source)
 	}
 	height := s.youtubeHeight(source)
+	if mediaPlayer.Capabilities().ResolvesYouTube {
+		return s.openYouTubeInPlayer(ctx, mediaPlayer, source, height)
+	}
 	stream, err := s.youtube.Resolve(ctx, source, height)
 	if err != nil {
 		return youtube.Info{}, "", err
@@ -956,6 +959,35 @@ func (s *Service) openPlayerSource(ctx context.Context, mediaPlayer player.Playe
 	}
 	loadedState, _ := mediaPlayer.State(ctx)
 	return stream.Info, loadedState.Source, nil
+}
+
+// openYouTubeInPlayer opens a YouTube page in a player that resolves it
+// itself. Faro still resolves the page, at the same time, for what only it
+// uses: SponsorBlock segments, live status and the duration to wait for.
+// Without that metadata the video still plays.
+func (s *Service) openYouTubeInPlayer(ctx context.Context, mediaPlayer player.Player, source string, height int) (youtube.Info, string, error) {
+	type resolved struct {
+		stream youtube.Stream
+		err    error
+	}
+	metadata := make(chan resolved, 1)
+	go func() {
+		stream, err := s.youtube.Resolve(ctx, source, height)
+		metadata <- resolved{stream, err}
+	}()
+	if err := mediaPlayer.Open(ctx, source); err != nil {
+		return youtube.Info{}, "", err
+	}
+	select {
+	case result := <-metadata:
+		if result.err != nil {
+			s.log("youtube: metadata for %s unavailable: %v", source, result.err)
+			return youtube.Info{}, "", nil
+		}
+		return result.stream.Info, "", nil
+	case <-ctx.Done():
+		return youtube.Info{}, "", ctx.Err()
+	}
 }
 
 func (s *Service) YouTubeInfo(source string) (youtube.Info, error) {

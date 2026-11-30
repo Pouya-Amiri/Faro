@@ -37,7 +37,7 @@ func TestExecutableNamesAcceptFrontendPlayerValues(t *testing.T) {
 			t.Fatalf("executableNames(%q) = %v, %v", player, names, err)
 		}
 	}
-	for _, player := range []string{"mpv", "mpv.net", "iina", "memento", "vlc"} {
+	for _, player := range []string{"faro-player", "mpv", "mpv.net", "iina", "memento", "vlc"} {
 		if slices.Contains(supported, player) {
 			continue
 		}
@@ -51,7 +51,7 @@ func TestSupportedPlayersMatchPlatform(t *testing.T) {
 	want := map[string][]string{
 		"darwin":  {"mpv", "iina", "memento", "vlc"},
 		"windows": {"mpv", "mpv.net", "memento", "vlc"},
-		"linux":   {"mpv", "memento", "vlc"},
+		"linux":   {"faro-player", "mpv", "memento", "vlc"},
 	}[runtime.GOOS]
 	if want != nil && !slices.Equal(SupportedPlayers(), want) {
 		t.Fatalf("SupportedPlayers() = %v, want %v", SupportedPlayers(), want)
@@ -151,5 +151,16 @@ func TestExecutableValidatesChosenLauncher(t *testing.T) {
 		if _, err := Executable("mpv", document); err == nil {
 			t.Fatal("Executable accepted a file that is not executable")
 		}
+	}
+}
+
+func TestFaroPlayerNamesAreAccepted(t *testing.T) {
+	for _, value := range []string{"faro-player", "Faro Player", "faroplayer"} {
+		if profile, err := canonicalProfile(value); err != nil || profile != "faro-player" {
+			t.Fatalf("canonicalProfile(%q) = %q, %v", value, profile, err)
+		}
+	}
+	if got := displayName("faro-player"); got != "Faro Player" {
+		t.Fatalf("displayName = %q", got)
 	}
 }

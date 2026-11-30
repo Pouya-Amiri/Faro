@@ -66,6 +66,7 @@ that file, never a folder or media library.
 
 | Player | Platform |
 | --- | --- |
+| [Faro Player](https://github.com/Pouya-Amiri/Faro-Player) | Linux |
 | [mpv](https://mpv.io/) | Windows, macOS, Linux |
 | [mpv.net](https://github.com/mpvnet-player/mpv.net) | Windows |
 | [IINA](https://iina.io/) | macOS |
@@ -73,6 +74,10 @@ that file, never a folder or media library.
 | [VLC](https://www.videolan.org/vlc/) | Windows, macOS, Linux |
 
 The macOS build requires macOS 12 Monterey or later.
+
+Faro Player is built for Faro: it plays YouTube links itself (with its own
+quality, caption and dub menus), shows room chat over the video, and draws a
+friend's download progress on its seek bar.
 
 Faro detects standard player installations automatically. Custom executable
 paths and launch arguments can be configured in the connection screen. YouTube

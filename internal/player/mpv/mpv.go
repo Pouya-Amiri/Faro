@@ -24,6 +24,15 @@ import (
 
 const requestTimeout = 3 * time.Second
 
+// loadTimeout bounds how long Open waits for the player to load media.
+// Faro Player resolves YouTube pages itself (with yt-dlp) before loading.
+func loadTimeout(profile Profile) time.Duration {
+	if profile == ProfileFaroPlayer {
+		return 90 * time.Second
+	}
+	return 15 * time.Second
+}
+
 // wedgedWriteTimeout retires a player whose control channel has stopped
 // accepting writes for this long: mpv reads its IPC socket on its own
 // thread, so a write that cannot complete means the player is gone or hung.
@@ -74,6 +83,8 @@ type MPV struct {
 	openMu    sync.Mutex
 	loadMu    sync.Mutex
 	loaded    chan error
+
+	profile Profile
 
 	// placeholder is the image IINA shows while no media is open, or "" for
 	// other players. See Config.arguments. onPlaceholder is set while it is
@@ -161,6 +172,7 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 	instance := newMPV(stream, wedgedWriteTimeout)
 	instance.process, instance.cleanup, instance.killTree = command, cleanup, killTree
 	instance.placeholder = placeholder
+	instance.profile = cfg.Profile
 	go instance.readLoop()
 	go instance.waitLoop(processDone, output)
 	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active"} {
@@ -255,7 +267,19 @@ func waitForIPC(ctx context.Context, processDone <-chan error, path string, outp
 }
 
 func (m *MPV) Capabilities() player.Capabilities {
-	return player.Capabilities{PlaybackRate: true, URLs: true}
+	return player.Capabilities{PlaybackRate: true, URLs: true, ResolvesYouTube: m.profile == ProfileFaroPlayer}
+}
+
+// ShowCachedRanges draws ranges on Faro Player's seek bar. Other players
+// have no way to show them.
+func (m *MPV) ShowCachedRanges(ctx context.Context, ranges [][2]float64) error {
+	if m.profile != ProfileFaroPlayer {
+		return nil
+	}
+	if ranges == nil {
+		ranges = [][2]float64{}
+	}
+	return m.command(ctx, []any{"set_property", "faro-cache-ranges", ranges}, nil)
 }
 
 func (m *MPV) State(ctx context.Context) (player.State, error) {
@@ -375,9 +399,9 @@ func (m *MPV) openSource(ctx context.Context, source string) error {
 	case <-ctx.Done():
 		m.clearLoad(loaded)
 		return ctx.Err()
-	case <-time.After(15 * time.Second):
+	case <-time.After(loadTimeout(m.profile)):
 		m.clearLoad(loaded)
-		return errors.New("timed out waiting for mpv to load media")
+		return errors.New("timed out waiting for the player to load media")
 	case <-m.done:
 		return errors.New("mpv closed while loading media")
 	}

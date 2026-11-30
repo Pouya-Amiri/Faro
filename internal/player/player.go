@@ -9,6 +9,11 @@ type Capabilities struct {
 	PositionResolution time.Duration
 	PlaybackRate       bool
 	URLs               bool
+	// ResolvesYouTube is set for players that play YouTube page URLs
+	// themselves, with their own quality, caption and dub choices. Faro then
+	// opens the page URL instead of the streams it resolved, and resolves
+	// only for metadata such as SponsorBlock segments.
+	ResolvesYouTube bool
 }
 
 type Chapter struct {
@@ -72,6 +77,13 @@ type Player interface {
 	Open(context.Context, string) error
 	Events() <-chan Event
 	Close() error
+}
+
+// CacheRangesPlayer can show which parts of the media are available locally,
+// such as a file streaming from a friend, on its seek bar. Ranges are
+// [start, end) fractions of the file; nil clears them.
+type CacheRangesPlayer interface {
+	ShowCachedRanges(context.Context, [][2]float64) error
 }
 
 // ChatLine is one chat message drawn over the video.

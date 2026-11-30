@@ -18,6 +18,14 @@ const maxChatRunes = 140
 // ShowChat draws lines in the lower-left corner, above mpv's on-screen
 // controller, with an osd-overlay so mpv's own OSD messages are unaffected.
 func (m *MPV) ShowChat(ctx context.Context, lines []player.ChatLine) error {
+	if m.profile == ProfileFaroPlayer {
+		// Faro Player draws chat natively from plain text.
+		messages := make([]map[string]string, 0, len(lines))
+		for _, line := range lines {
+			messages = append(messages, map[string]string{"author": line.Author, "text": truncateRunes(line.Text, maxChatRunes)})
+		}
+		return m.command(ctx, []any{"set_property", "faro-chat", messages}, nil)
+	}
 	if len(lines) == 0 {
 		return m.command(ctx, []any{"osd-overlay", chatOverlayID, "none", ""}, nil)
 	}

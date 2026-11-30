@@ -20,6 +20,11 @@ const (
 	ProfileMPVNet  Profile = "mpv.net"
 	ProfileIINA    Profile = "iina"
 	ProfileMemento Profile = "memento"
+	// ProfileFaroPlayer is Faro Player, a GTK player that speaks mpv's IPC
+	// and adds native features: YouTube playback with its own quality,
+	// caption and dub menus, chat over the video, and a friend's download
+	// progress on the seek bar.
+	ProfileFaroPlayer Profile = "faro-player"
 )
 
 type Config struct {
@@ -59,6 +64,14 @@ func (c Config) arguments(ipcPath, initialSource string) []string {
 	// User options come first so Faro's lifecycle and IPC requirements cannot
 	// be accidentally overridden by saved Extra Arguments.
 	args := safeExtraArguments(c.ExtraArgs)
+	if c.Profile == ProfileFaroPlayer {
+		// A dedicated, controlled window; it is idle until Faro opens media.
+		args = append(args, "--input-ipc-server="+ipcPath)
+		if initialSource != "" {
+			args = append(args, initialSource)
+		}
+		return args
+	}
 	if c.Profile == ProfileIINA {
 		args = iinaArguments(args)
 		args = append(args,

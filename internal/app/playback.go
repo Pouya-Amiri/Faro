@@ -74,6 +74,8 @@ func startPlayer(ctx context.Context, request ConnectionRequest) (player.Player,
 		return mpv.Start(ctx, mpv.Config{Profile: mpv.ProfileIINA, Executable: request.Executable, ExtraArgs: request.PlayerArgs}, "")
 	case "memento":
 		return mpv.Start(ctx, mpv.Config{Profile: mpv.ProfileMemento, Executable: request.Executable, ExtraArgs: request.PlayerArgs}, "")
+	case "faro-player", "faroplayer", "faro player":
+		return mpv.Start(ctx, mpv.Config{Profile: mpv.ProfileFaroPlayer, Executable: request.Executable, ExtraArgs: request.PlayerArgs}, "")
 	case "vlc":
 		return vlc.Start(ctx, vlc.Config{Executable: request.Executable, ExtraArgs: request.PlayerArgs}, "")
 	default:

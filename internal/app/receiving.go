@@ -737,6 +737,7 @@ func (s *Service) emitStreamStatus(stream *viewerStream) {
 func (s *Service) reportStreamProgress(stream *viewerStream, gateway *mediastream.Gateway) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	defer s.showPlayerCache(nil)
 	last, lastAt := gateway.Progress().ReceivedBytes, time.Now()
 	var previous StreamStatus
 	for {
@@ -766,9 +767,24 @@ func (s *Service) reportStreamProgress(stream *viewerStream, gateway *mediastrea
 			continue
 		}
 		status.CachedRanges = gateway.CachedRanges(streamCacheRanges)
+		s.showPlayerCache(status.CachedRanges)
 		previous = status
 		s.sink(Event{Kind: "stream", Stream: &status})
 	}
+}
+
+// showPlayerCache shows a received stream's cached ranges on the player's
+// seek bar, if the player can (nil clears them).
+func (s *Service) showPlayerCache(ranges [][2]float64) {
+	s.mu.RLock()
+	target, ok := s.player.(player.CacheRangesPlayer)
+	s.mu.RUnlock()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.root, 2*time.Second)
+	defer cancel()
+	_ = target.ShowCachedRanges(ctx, ranges)
 }
 
 // streamLogf prefixes a stream's gateway diagnostics with its identity.

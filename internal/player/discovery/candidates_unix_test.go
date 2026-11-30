@@ -3,6 +3,7 @@
 package discovery
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,5 +29,21 @@ func TestUnixCandidatesDoNotLaunchFlatpakInternals(t *testing.T) {
 	}
 	if !Supported("mpv") || Supported("mpv.net") || Supported("iina") {
 		t.Fatalf("unexpected Unix support matrix: %v", SupportedPlayers())
+	}
+}
+
+func TestUnixCandidatesFindFaroPlayerAppImages(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	applications := filepath.Join(home, "Applications")
+	if err := os.MkdirAll(applications, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	appImage := filepath.Join(applications, "Faro_Player-0.6.0-x86_64.AppImage")
+	if err := os.WriteFile(appImage, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(expandCandidates(platformCandidates("faro-player")), appImage) {
+		t.Fatalf("Faro Player AppImage %s not among candidates", appImage)
 	}
 }
