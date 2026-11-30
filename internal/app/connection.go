@@ -162,6 +162,7 @@ func (s *Service) consumeClient(ctx context.Context, client *faroclient.Client) 
 			select {
 			case <-playlistUpdates:
 				s.startSelectedPlaylist(ctx, client)
+				s.showPlayerQueue(client.Snapshot().Playlist)
 			case <-client.Done():
 				return
 			case <-ctx.Done():
@@ -597,6 +598,7 @@ func (s *Service) ensurePlayer(intent playerStartIntent) (*faroclient.Client, pl
 	s.expectedPause, s.expectedSeek, s.expectedRate = nil, nil, nil
 	s.mu.Unlock()
 	go s.consumePlayer(playerCtx, started)
+	go s.showPlayerQueue(client.Snapshot().Playlist)
 	return client, started, nil
 }
 

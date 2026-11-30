@@ -112,6 +112,27 @@ func TestFaroPlayerShowsCachedRanges(t *testing.T) {
 	}
 }
 
+func TestFaroPlayerShowsQueue(t *testing.T) {
+	instance, server := newFaroPlayerForTest(t)
+	seen := commandsSent(t, instance, server, 2)
+	entries := []player.QueueEntry{{Title: "First", Current: true}, {Title: "Second"}}
+	if err := instance.ShowQueue(context.Background(), entries); err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(<-seen)
+	want := `["set_property","faro-queue",[{"current":true,"title":"First"},{"current":false,"title":"Second"}]]`
+	if string(encoded) != want {
+		t.Fatalf("queue command = %s, want %s", encoded, want)
+	}
+	if err := instance.ShowQueue(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ = json.Marshal(<-seen)
+	if want := `["set_property","faro-queue",null]`; string(encoded) != want {
+		t.Fatalf("releasing the queue sent %s, want %s", encoded, want)
+	}
+}
+
 func TestOtherPlayersIgnoreCachedRanges(t *testing.T) {
 	// No control channel is needed: nothing may be sent.
 	if err := (&MPV{profile: ProfileMPV}).ShowCachedRanges(context.Background(), [][2]float64{{0, 1}}); err != nil {

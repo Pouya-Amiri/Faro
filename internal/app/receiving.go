@@ -787,6 +787,35 @@ func (s *Service) showPlayerCache(ranges [][2]float64) {
 	_ = target.ShowCachedRanges(ctx, ranges)
 }
 
+// showPlayerQueue shows the room's queue in the player, if it can.
+func (s *Service) showPlayerQueue(playlist protocol.Playlist) {
+	s.mu.RLock()
+	target, ok := s.player.(player.QueuePlayer)
+	s.mu.RUnlock()
+	if !ok {
+		return
+	}
+	entries := make([]player.QueueEntry, len(playlist.Items))
+	for i, item := range playlist.Items {
+		entries[i] = player.QueueEntry{Title: queueTitle(item), Current: i == playlist.Selected}
+	}
+	ctx, cancel := context.WithTimeout(s.root, 2*time.Second)
+	defer cancel()
+	_ = target.ShowQueue(ctx, entries)
+}
+
+// queueTitle is how a queue item is named in the player.
+func queueTitle(item protocol.PlaylistItem) string {
+	switch {
+	case item.Label != "":
+		return item.Label
+	case item.URL != "":
+		return item.URL
+	default:
+		return item.ID
+	}
+}
+
 // streamLogf prefixes a stream's gateway diagnostics with its identity.
 func (s *Service) streamLogf(stream *viewerStream) func(string, ...any) {
 	return func(format string, args ...any) {

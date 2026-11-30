@@ -282,6 +282,18 @@ func (m *MPV) ShowCachedRanges(ctx context.Context, ranges [][2]float64) error {
 	return m.command(ctx, []any{"set_property", "faro-cache-ranges", ranges}, nil)
 }
 
+// ShowQueue shows the room's queue in Faro Player's sidebar. Other players
+// have nowhere to show it.
+func (m *MPV) ShowQueue(ctx context.Context, entries []player.QueueEntry) error {
+	if m.profile != ProfileFaroPlayer {
+		return nil
+	}
+	if entries == nil {
+		return m.command(ctx, []any{"set_property", "faro-queue", nil}, nil)
+	}
+	return m.command(ctx, []any{"set_property", "faro-queue", entries}, nil)
+}
+
 func (m *MPV) State(ctx context.Context) (player.State, error) {
 	select {
 	case <-ctx.Done():

@@ -86,6 +86,18 @@ type CacheRangesPlayer interface {
 	ShowCachedRanges(context.Context, [][2]float64) error
 }
 
+// QueueEntry is one item of the room's queue as a player shows it.
+type QueueEntry struct {
+	Title   string `json:"title"`
+	Current bool   `json:"current"`
+}
+
+// QueuePlayer can show the room's queue, such as in Faro Player's sidebar.
+// nil hands the sidebar back to the player's own queue.
+type QueuePlayer interface {
+	ShowQueue(context.Context, []QueueEntry) error
+}
+
 // ChatLine is one chat message drawn over the video.
 type ChatLine struct {
 	Author string
