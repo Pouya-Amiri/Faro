@@ -383,6 +383,11 @@ func (s *Service) loadSelectedItem(client *faroclient.Client, plan selectedLoad)
 	s.mu.Unlock()
 	if media != nil {
 		_ = s.publishMedia(client, gen, media)
+		if youtube.IsURL(source) {
+			// Friends resolve the link themselves; a Play pressed meanwhile
+			// starts the room once they have it open too.
+			s.waitForFriendsToOpen(load.ctx, client, item.ID, media.Fingerprint)
+		}
 	}
 	// Playback may have changed while loading (notably when Pause is pressed
 	// just after a wheel spin). Re-read the authoritative state at the last

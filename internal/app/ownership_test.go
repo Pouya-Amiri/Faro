@@ -865,3 +865,112 @@ func TestPauseCancelsAPlayWaitingForTheLink(t *testing.T) {
 		t.Fatalf("a cancelled Play started the room: %#v", playback)
 	}
 }
+
+// Play pressed for a YouTube link starts the room only once friends who are
+// watching have the link open too: each resolves it with yt-dlp, and a
+// slower friend would otherwise join seconds into the video.
+func TestPlayWaitsForFriendsToOpenTheLink(t *testing.T) {
+	s := startRoomService(t)
+	instant := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	close(instant.release)
+	s.mu.Lock()
+	s.youtube = instant
+	client := s.client
+	invite := s.serverStatus.LocalInvite
+	s.mu.Unlock()
+
+	friend := New(context.Background(), nil)
+	friend.autoOffer = false
+	friend.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
+	slow := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	friend.youtube = slow
+	t.Cleanup(friend.Shutdown)
+	if err := friend.Connect(ConnectionRequest{Invite: invite, Name: "friend", Player: "mpv"}); err != nil {
+		t.Fatal(err)
+	}
+
+	link := "https://www.youtube.com/watch?v=abcdefghijk"
+	if err := s.SetPlaylist([]PlaylistInput{{URL: link, Label: "video"}, {URL: "https://example.test/other.mp4", Label: "other"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectPlaylist(1, ""); err != nil {
+		t.Fatal(err)
+	}
+	watching := func() bool {
+		for _, person := range client.Snapshot().Participants {
+			if person.Name == "friend" && person.Media != nil {
+				return true
+			}
+		}
+		return false
+	}
+	waitFor(t, "the friend did not open the first item", watching)
+	waitFor(t, "the host did not open the first item", func() bool { return playerSource(s) == "https://example.test/other.mp4" })
+
+	if err := s.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	<-slow.entered
+	waitFor(t, "the host did not open the link", func() bool { return playerSource(s) == "https://cdn.example.test/old-video" })
+	time.Sleep(300 * time.Millisecond)
+	if playback := client.Snapshot().Playback; !playback.Paused {
+		for _, person := range client.Snapshot().Participants {
+			t.Logf("%s %#v", person.Name, person.Media)
+		}
+		t.Fatalf("the room started while a friend was still opening the link: %#v", playback)
+	}
+	close(slow.release)
+	waitFor(t, "the room did not start once the friend opened the link", func() bool { return !client.Snapshot().Playback.Paused })
+	if playback := localClockSnapshot(client).Playback; playback.PositionSeconds > 1 {
+		t.Fatalf("the room started %.1fs into the video", playback.PositionSeconds)
+	}
+}
+
+// A friend who never opens the link holds the room only for a while.
+func TestPlayStopsWaitingForAFriendWhoCannotOpenTheLink(t *testing.T) {
+	previous := startTogetherTimeout
+	startTogetherTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { startTogetherTimeout = previous })
+	s := startRoomService(t)
+	instant := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	close(instant.release)
+	s.mu.Lock()
+	s.youtube = instant
+	client := s.client
+	invite := s.serverStatus.LocalInvite
+	s.mu.Unlock()
+
+	friend := New(context.Background(), nil)
+	friend.autoOffer = false
+	friend.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
+	stuck := &blockingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	friend.youtube = stuck
+	t.Cleanup(friend.Shutdown)
+	if err := friend.Connect(ConnectionRequest{Invite: invite, Name: "friend", Player: "mpv"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPlaylist([]PlaylistInput{{URL: "https://www.youtube.com/watch?v=abcdefghijk", Label: "video"}, {URL: "https://example.test/other.mp4", Label: "other"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectPlaylist(1, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the friend did not open the first item", func() bool {
+		for _, person := range client.Snapshot().Participants {
+			if person.Name == "friend" && person.Media != nil {
+				return true
+			}
+		}
+		return false
+	})
+	if err := s.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the room never started", func() bool { return !client.Snapshot().Playback.Paused })
+}

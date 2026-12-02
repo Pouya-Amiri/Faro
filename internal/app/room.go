@@ -8,8 +8,10 @@ import (
 
 	faroclient "github.com/Pouya-Amiri/Faro/internal/client"
 	"github.com/Pouya-Amiri/Faro/internal/invite"
+	"github.com/Pouya-Amiri/Faro/internal/mediaid"
 	"github.com/Pouya-Amiri/Faro/internal/player"
 	"github.com/Pouya-Amiri/Faro/internal/protocol"
+	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
 func (s *Service) Snapshot() (protocol.Snapshot, error) {
@@ -84,9 +86,15 @@ func (s *Service) LiftBan(banID string) error {
 }
 
 func (s *Service) SetPaused(paused bool) error {
+	return s.setPaused(paused, true)
+}
+
+// setPaused is SetPaused; deferrable lets a resume wait for the selected
+// item to open, for this player and for friends.
+func (s *Service) setPaused(paused, deferrable bool) error {
 	if !paused {
 		s.resumeStreamingIntent()
-		if s.deferResume() {
+		if deferrable && s.deferResume() {
 			return nil
 		}
 	} else {
@@ -180,8 +188,9 @@ func (s *Service) playingLive() bool {
 // loaded yet, such as one just selected. Resuming the room at once would
 // start its clock while yt-dlp resolves the link, which takes several
 // seconds, and the player would then join that far into the video. The
-// item's load resumes the room when the item is ready instead. It reports
-// whether the resume was deferred.
+// item's load resumes the room when the item is ready instead. A YouTube
+// link this player already shows waits only for friends still opening it.
+// It reports whether the resume was deferred.
 func (s *Service) deferResume() bool {
 	client, err := s.connected()
 	if err != nil {
@@ -200,9 +209,23 @@ func (s *Service) deferResume() bool {
 	sessionCtx := s.sessionCtx
 	// Only a player that is open loads a selection on its own; with none,
 	// SetPaused opens it and resumes once the media is loaded.
-	if source == "" || sessionCtx == nil || s.player == nil || s.playerDismissed || item.ID == s.selectedItem {
+	if source == "" || sessionCtx == nil || s.player == nil || s.playerDismissed {
 		s.mu.Unlock()
 		return false
+	}
+	if item.ID == s.selectedItem {
+		fingerprint := ""
+		if youtube.IsURL(item.URL) {
+			fingerprint = itemFingerprint(item)
+		}
+		if fingerprint == "" || friendsOpening(snapshot, fingerprint) == 0 {
+			s.mu.Unlock()
+			return false
+		}
+		s.pendingResume = &pendingResume{itemID: item.ID, revision: snapshot.Playback.Revision}
+		s.mu.Unlock()
+		go s.resumeWhenFriendsOpen(sessionCtx, client, item.ID, fingerprint)
+		return true
 	}
 	s.pendingResume = &pendingResume{itemID: item.ID, revision: snapshot.Playback.Revision}
 	s.mu.Unlock()
@@ -226,6 +249,87 @@ func (s *Service) takePendingResume(client *faroclient.Client, itemID string) bo
 	s.mu.Unlock()
 	playback := client.Snapshot().Playback
 	return playback.Paused && playback.Revision == pending.revision
+}
+
+// startTogetherTimeout bounds how long a deferred Play waits for friends to
+// open a YouTube link, so one who cannot play it does not hold the room.
+var startTogetherTimeout = 15 * time.Second
+
+// waitForFriendsToOpen holds a deferred Play of a YouTube link until the
+// friends who are watching have the link open too. Each participant's Faro
+// resolves the link with yt-dlp, which takes seconds and longer on some
+// devices than on others; starting the room as soon as this player is ready
+// made everyone slower join seconds into the video. A friend counts as
+// watching while their player shows something, and as ready once it shows
+// fingerprint. It returns early when the Play is cancelled.
+func (s *Service) waitForFriendsToOpen(ctx context.Context, client *faroclient.Client, itemID, fingerprint string) {
+	if fingerprint == "" {
+		return
+	}
+	deadline := time.NewTimer(startTogetherTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		s.mu.RLock()
+		pending := s.pendingResume != nil && s.pendingResume.itemID == itemID
+		s.mu.RUnlock()
+		if !pending {
+			return
+		}
+		waiting := friendsOpening(client.Snapshot(), fingerprint)
+		if waiting == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline.C:
+			s.log("play: %d friend(s) did not open the link in time; starting without them", waiting)
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// resumeWhenFriendsOpen resumes the room for a deferred Play of a link this
+// player already shows, once friends have it open too.
+func (s *Service) resumeWhenFriendsOpen(ctx context.Context, client *faroclient.Client, itemID, fingerprint string) {
+	s.waitForFriendsToOpen(ctx, client, itemID, fingerprint)
+	if ctx.Err() != nil || !s.takePendingResume(client, itemID) {
+		return
+	}
+	if err := s.setPaused(false, false); err != nil {
+		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_sync", Message: err.Error()}})
+	}
+}
+
+// friendsOpening counts the other participants whose player shows
+// something other than fingerprint: friends watching along who have not
+// opened it yet.
+func friendsOpening(snapshot protocol.Snapshot, fingerprint string) int {
+	waiting := 0
+	for _, person := range snapshot.Participants {
+		if person.ID != snapshot.SelfID && person.Media != nil && person.Media.Fingerprint != fingerprint {
+			waiting++
+		}
+	}
+	return waiting
+}
+
+// itemFingerprint is the identity a queue item's media is published under.
+func itemFingerprint(item protocol.PlaylistItem) string {
+	if item.Media != nil && item.Media.Fingerprint != "" {
+		return item.Media.Fingerprint
+	}
+	if item.URL == "" {
+		return ""
+	}
+	identity, err := mediaid.Inspect(item.URL, "", 0)
+	if err != nil {
+		return ""
+	}
+	return identity.Media.Fingerprint
 }
 
 // publishPaused tells the room to pause or resume at its current position.
