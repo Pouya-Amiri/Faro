@@ -345,6 +345,7 @@ func (r *Resolver) extractAttempts(ctx context.Context, source string, height in
 		if err == nil {
 			var metadata extractOutput
 			if json.Unmarshal(raw, &metadata) == nil && metadata.Title != "" {
+				metadata.raw = raw
 				return metadata, current.client, nil
 			}
 			err = errors.New("yt-dlp returned invalid metadata")
@@ -401,14 +402,18 @@ func runCommand(ctx context.Context, executable string, args ...string) ([]byte,
 }
 
 type extractFormat struct {
-	URL     string         `json:"url"`
-	Height  float64        `json:"height"`
-	FPS     float64        `json:"fps"`
-	VCodec  string         `json:"vcodec"`
-	ACodec  string         `json:"acodec"`
-	Dynamic string         `json:"dynamic_range"`
-	HasDRM  bool           `json:"has_drm"`
-	Headers map[string]any `json:"http_headers"`
+	FormatID       string         `json:"format_id"`
+	Ext            string         `json:"ext"`
+	Filesize       float64        `json:"filesize"`
+	FilesizeApprox float64        `json:"filesize_approx"`
+	URL            string         `json:"url"`
+	Height         float64        `json:"height"`
+	FPS            float64        `json:"fps"`
+	VCodec         string         `json:"vcodec"`
+	ACodec         string         `json:"acodec"`
+	Dynamic        string         `json:"dynamic_range"`
+	HasDRM         bool           `json:"has_drm"`
+	Headers        map[string]any `json:"http_headers"`
 }
 
 type extractChapter struct {
@@ -433,6 +438,12 @@ type extractOutput struct {
 	Formats          []extractFormat  `json:"formats"`
 	RequestedFormats []extractFormat  `json:"requested_formats"`
 	SponsorChapters  []extractChapter `json:"sponsorblock_chapters"`
+	FormatID         string           `json:"format_id"`
+	Ext              string           `json:"ext"`
+	Filesize         float64          `json:"filesize"`
+	FilesizeApprox   float64          `json:"filesize_approx"`
+	// raw is yt-dlp's whole answer, which it can download from later.
+	raw []byte
 }
 
 func infoFrom(metadata extractOutput, executable string) Info {

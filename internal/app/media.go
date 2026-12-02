@@ -922,6 +922,10 @@ func (s *Service) openPlayerSource(ctx context.Context, mediaPlayer player.Playe
 		return youtube.Info{}, "", mediaPlayer.Open(ctx, source)
 	}
 	height := s.youtubeHeight(source)
+	if info, ok := s.openPrecachedYouTube(ctx, mediaPlayer, source, height); ok {
+		loadedState, _ := mediaPlayer.State(ctx)
+		return info, loadedState.Source, nil
+	}
 	if mediaPlayer.Capabilities().ResolvesYouTube {
 		return s.openYouTubeInPlayer(ctx, mediaPlayer, source, height)
 	}

@@ -66,18 +66,20 @@ type pendingResume struct {
 }
 
 type Event struct {
-	Kind            string                    `json:"kind"`
-	Snapshot        *protocol.Snapshot        `json:"snapshot,omitempty"`
-	Chat            *protocol.ChatMessage     `json:"chat,omitempty"`
-	Activity        *protocol.ActivityMessage `json:"activity,omitempty"`
-	Error           *protocol.Error           `json:"error,omitempty"`
-	Connection      *ConnectionStatus         `json:"connection,omitempty"`
-	Wheel           *protocol.PlaylistWheel   `json:"wheel,omitempty"`
-	Stream          *StreamStatus             `json:"stream,omitempty"`
-	StreamChat      *StreamChat               `json:"streamChat,omitempty"`
-	Sync            *SyncStatus               `json:"sync,omitempty"`
-	YouTube         *YouTubePlaying           `json:"youtube,omitempty"`
-	ServerNowUnixMs int64                     `json:"serverNowUnixMs,omitempty"`
+	Kind       string                    `json:"kind"`
+	Snapshot   *protocol.Snapshot        `json:"snapshot,omitempty"`
+	Chat       *protocol.ChatMessage     `json:"chat,omitempty"`
+	Activity   *protocol.ActivityMessage `json:"activity,omitempty"`
+	Error      *protocol.Error           `json:"error,omitempty"`
+	Connection *ConnectionStatus         `json:"connection,omitempty"`
+	Wheel      *protocol.PlaylistWheel   `json:"wheel,omitempty"`
+	Stream     *StreamStatus             `json:"stream,omitempty"`
+	StreamChat *StreamChat               `json:"streamChat,omitempty"`
+	Sync       *SyncStatus               `json:"sync,omitempty"`
+	YouTube    *YouTubePlaying           `json:"youtube,omitempty"`
+	// Precache reports that precaching changed; PrecacheStatuses tells how.
+	Precache        bool  `json:"precache,omitempty"`
+	ServerNowUnixMs int64 `json:"serverNowUnixMs,omitempty"`
 }
 
 // StreamStatus is desktop-local lifecycle state. It is deliberately not part
@@ -273,6 +275,15 @@ type Service struct {
 	streamCache             mediastream.CacheOptions
 	syncState               string
 	syncDrift               float64
+
+	// Precaching (see precache.go), guarded by precacheMu, which is never
+	// held while taking mu.
+	precacheOnce    sync.Once
+	precacheMu      sync.Mutex
+	precacheDir     string
+	precacheEntries map[string]*precacheEntry
+	precacheJobs    map[string]*precacheJob
+	precacheEmitted time.Time
 }
 
 func New(root context.Context, sink EventSink) *Service {

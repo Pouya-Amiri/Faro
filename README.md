@@ -44,6 +44,8 @@ ad-hoc signed so its bundle integrity can be checked locally.
 - Works with local files, HTTP(S) streams, and YouTube links
 - Matches local copies without sharing anyone's filesystem paths
 - Can securely stream a selected file directly to friends who do not have it
+- Can precache a queued YouTube link or a friend's shared file while you watch
+  something else, so it starts at once and never stalls
 - Reconnects automatically after temporary network interruptions
 
 ## Get started
@@ -61,6 +63,12 @@ Add a local file or URL to the shared playlist once everyone is connected.
 Friends with the same file can locate their own copy. If somebody is missing
 the file, a participant who has it can choose **Share file**; Faro offers only
 that file, never a folder or media library.
+
+Right-click a queued YouTube link, or a file a friend is sharing, and choose
+**Precache** to save it to this device in the background while something else
+plays. A precached item plays from that copy instead of streaming. Precached
+copies are kept for two weeks in Faro's cache folder; right-click the item and
+choose **Remove precached copy** to delete one sooner.
 
 ## Supported players
 

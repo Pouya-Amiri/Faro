@@ -254,6 +254,13 @@ func (d *Desktop) OfferPlaylistStream(itemID string) error {
 
 func (d *Desktop) PlaylistAvailability() map[string]bool { return d.service.PlaylistAvailability() }
 
+func (d *Desktop) PrecacheItem(itemID string) error   { return d.service.PrecacheItem(itemID) }
+func (d *Desktop) CancelPrecache(itemID string) error { return d.service.CancelPrecache(itemID) }
+func (d *Desktop) RemovePrecache(itemID string) error { return d.service.RemovePrecache(itemID) }
+func (d *Desktop) PrecacheStatuses() map[string]app.PrecacheStatus {
+	return d.service.PrecacheStatuses()
+}
+
 func (d *Desktop) IndexMediaDirectory(directory string) (int, error) {
 	return d.service.IndexMediaDirectory(directory)
 }

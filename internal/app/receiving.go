@@ -138,6 +138,9 @@ func (s *Service) requestStream(client *faroclient.Client, offer protocol.MediaS
 	}
 	s.stream = stream
 	s.mu.Unlock()
+	// The room grants one stream of a file per viewer; a precache of it
+	// gives its own up and continues through this one.
+	s.yieldPrecache(client, offer.Media.Fingerprint)
 	s.log("stream %d: requesting %s from a provider", stream.id, mediaLabel(offer.Media))
 	s.sink(Event{Kind: "stream", Stream: &StreamStatus{State: "requesting", OfferID: offer.ID}})
 	return s.sendStreamRequest(client, stream, attempt)

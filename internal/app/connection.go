@@ -30,6 +30,8 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	if err := validatePlayer(request.Player); err != nil {
 		return err
 	}
+	// Precached files are local copies the room's queue may need.
+	s.loadPrecache()
 	if request.ClientVersion == "" {
 		request.ClientVersion = buildinfo.EffectiveVersion()
 	}
@@ -181,10 +183,11 @@ func (s *Service) consumeClient(ctx context.Context, client *faroclient.Client) 
 			if event.StreamRequest != nil {
 				go s.handleStreamRequest(ctx, client, *event.StreamRequest)
 			}
-			if event.StreamGrant != nil {
+			if event.StreamGrant != nil && !s.routePrecacheGrant(*event.StreamGrant) {
 				go s.activateStream(ctx, client, *event.StreamGrant)
 			}
 			if event.StreamRevoked != nil {
+				s.routePrecacheRevoked(*event.StreamRevoked)
 				go s.handleStreamRevoked(client, *event.StreamRevoked)
 			}
 			if event.Type == protocol.TypePlaybackUpdated {
@@ -730,6 +733,7 @@ func (s *Service) InRoom() bool {
 // but is kept to be hosted again with the same invite.
 func (s *Service) Shutdown() {
 	s.leaveRoom(true)
+	s.cancelPrecacheJobs()
 }
 
 // LeaveRoom leaves the room on purpose. A room this Faro hosts closes for

@@ -9,6 +9,9 @@ let chatFilter = "all";
 // the room's. A higher session replaces the chat of an earlier broadcast.
 let streamChat = { session: 0, state: "idle", entries: [] };
 let availability = {};
+// Queue items saved to this device ahead of time, by item ID: their state
+// ("running", "waiting", "done" or "failed"), progress and error.
+let precache = {};
 // Files chosen for queue items although they are other files, by item ID.
 let forcedFiles = {};
 let hosted = { running: false };
@@ -767,6 +770,54 @@ async function refreshAvailability() {
     forcedFiles = forced || {};
     renderPlaylist();
   } catch (_) {}
+  await refreshPrecache();
+}
+
+async function refreshPrecache() {
+  if (!snapshot || !hasBackend) return;
+  const epoch = roomEpoch;
+  try {
+    const result = await invoke("PrecacheStatuses");
+    if (epoch !== roomEpoch) return;
+    const previous = precache;
+    precache = result || {};
+    renderPlaylist();
+    // A file that finished precaching is now a local copy.
+    const finished = Object.entries(precache).some(([id, cache]) => cache.state === "done" && previous[id]?.state !== "done");
+    const removed = Object.entries(previous).some(([id, cache]) => cache.state === "done" && !precache[id]);
+    if (finished || removed) refreshAvailability();
+  } catch (_) {}
+}
+
+// A YouTube link is precached in the quality chosen for it; a file only
+// while a friend shares it, or while it streams here.
+function canPrecache(item) {
+  if (!item) return false;
+  if (isYouTubeURL(item.url)) return !youtubeSupport.problem;
+  const fingerprint = item.media?.fingerprint || "";
+  if (item.url || !fingerprint.startsWith("file-v1:") || availability[item.id]) return false;
+  return (snapshot?.streamOffers || []).some((offer) => offer.media?.fingerprint === fingerprint && (
+    offer.providerId !== snapshot.selfId || offer.id === streamState.offerId && streamState.state === "active"
+  ));
+}
+
+async function startPrecache(item) {
+  try {
+    if (isYouTubeURL(item.url)) await invoke("SetYouTubeQuality", item.url, savedYouTubeQuality(item.url));
+    await invoke("PrecacheItem", item.id);
+    showToast("Precaching started");
+  } catch (error) { showError(error); }
+  refreshPrecache();
+}
+
+function precacheLabel(item) {
+  const cache = precache[item.id];
+  if (!cache) return "";
+  const percent = `${Math.floor((Number(cache.progress) || 0) * 100)}%`;
+  if (cache.state === "running") return `Precaching · ${percent}`;
+  if (cache.state === "waiting") return `Precache waiting · ${percent}`;
+  if (cache.state === "failed") return "Precache failed";
+  return "Precached";
 }
 
 async function refreshStreamingSupport() {
@@ -1705,7 +1756,7 @@ function renderPlaylist() {
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, forcedFiles,
-    youtubePlaying, youtubeMaxHeight(),
+    youtubePlaying, youtubeMaxHeight(), precache,
     snapshot.participants.map((person) => [person.id, person.availableMedia])
   ]);
   if (key === playlistRenderKey && list.childElementCount === items.length) return;
@@ -1747,6 +1798,15 @@ function renderPlaylist() {
     }
     const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
     if (playingQuality) status.textContent = `Online video · ${playingQuality}`;
+    const cacheLabel = precacheLabel(item);
+    if (cacheLabel) {
+      const cache = precache[item.id];
+      status.textContent = cache.state === "done" ? `${status.textContent} · Precached` : cacheLabel;
+      status.title = cache.state === "failed" ? cache.error || "" : cache.state === "waiting"
+        ? "Continues when a friend shares the file, or once the file streams here"
+        : cache.state === "done" ? "Saved on this device; plays without streaming" : "Saving to this device";
+      if (cache.state === "running" || cache.state === "waiting") status.className = "queue-status-tag available";
+    }
     if (isYouTubeURL(item.url) && youtubeSupport.problem) {
       row.classList.add("needs-file");
       status.className = "queue-status-tag missing";
@@ -2043,6 +2103,7 @@ async function showYouTubeQualityMenu(button, source) {
         showToast(`YouTube quality set to ${choice.label}`);
       }
       renderPlaylist();
+      refreshPrecache();
     } catch (error) { showError(error); }
   }, { checked: choice.height === current })));
 }
@@ -3787,6 +3848,10 @@ document.addEventListener("contextmenu", (event) => {
     const controls = [selectedHere
       ? menuButton("Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
       : menuButton("Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
+    const cache = precache[item.id];
+    if (cache?.state === "running" || cache?.state === "waiting") controls.push(menuButton("Cancel precache", () => { closePopovers(); invoke("CancelPrecache", item.id).then(() => showToast("Precache cancelled")).catch(showError).finally(refreshPrecache); }));
+    else if (cache?.state === "done") controls.push(menuButton("Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
+    else if (canPrecache(item)) controls.push(menuButton("Precache", () => { closePopovers(); startPrecache(item); }));
     if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
     if (!item.url && item.media && forcedFiles[item.id]) controls.push(menuButton(`Stop using "${forcedFiles[item.id]}"`, () => { closePopovers(); stopForcingItemFile(item.id); }));
     else if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Play from a different file…", () => { closePopovers(); forceItemFile(item.id); }));
@@ -4063,6 +4128,7 @@ function receive(event) {
     if (snapshot) renderSyncBadge();
   }
   if (event.youtube) applyYouTubePlaying(event.youtube);
+  if (event.precache) refreshPrecache();
   if (event.wheel) showWheel(event.wheel, event.serverNowUnixMs);
   if (event.streamChat) receiveStreamChat(event.streamChat);
   if (event.chat) addChat(event.chat);
