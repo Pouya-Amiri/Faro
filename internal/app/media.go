@@ -591,7 +591,7 @@ func (s *Service) resolvePlaylistInputs(inputs []PlaylistInput) ([]protocol.Play
 	var skipped []skippedMedia
 	added := 0
 	for _, input := range inputs {
-		item := protocol.PlaylistItem{ID: input.ID, Label: strings.TrimSpace(input.Label), URL: input.URL, Media: cloneStreamMedia(input.Media)}
+		item := protocol.PlaylistItem{ID: input.ID, Label: strings.TrimSpace(input.Label), URL: input.URL, Channel: strings.TrimSpace(input.Channel), Media: cloneStreamMedia(input.Media)}
 		localPath := ""
 		if input.Source != "" || input.URL != "" {
 			source := firstNonEmpty(input.Source, input.URL)

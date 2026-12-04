@@ -1435,6 +1435,13 @@ input[type="number"] { appearance: textfield; }
 .queue-row-actions { min-width: 0; justify-content: flex-end; flex-wrap: nowrap; gap: 5px; }
 .queue-meta-col { overflow: hidden; }
 .queue-status-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-subline { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+.queue-subline .queue-status-tag { flex: 0 1 auto; min-width: 0; }
+.queue-channel {
+  flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-dim); font-size: var(--fs-sm);
+}
+.queue-channel::after { content: "·"; padding: 0 6px; color: var(--text-muted); }
 
 @container (max-width: 680px) {
   .queue-table-header,
@@ -1442,7 +1449,8 @@ input[type="number"] { appearance: textfield; }
   .th-duration,
   .queue-duration { display: none; }
   .queue-title { font-size: var(--fs-md); }
-  .queue-status-tag { font-size: var(--fs-xs); }
+  .queue-status-tag,
+  .queue-channel { font-size: var(--fs-xs); }
 }
 
 @container (max-width: 460px) {

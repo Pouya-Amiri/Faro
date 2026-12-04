@@ -22,14 +22,14 @@ func (r *detailsResolver) Inspect(ctx context.Context, _ string) (youtube.Info, 
 	case <-ctx.Done():
 		return youtube.Info{}, ctx.Err()
 	}
-	return youtube.Info{Title: "Full title", Duration: 212}, nil
+	return youtube.Info{Title: "Full title", Channel: "A channel", Duration: 212}, nil
 }
 
 func (r *detailsResolver) Resolve(context.Context, string, int) (youtube.Stream, error) {
 	return youtube.Stream{CombinedURL: "https://cdn.example.test/video.mp4"}, nil
 }
 
-func TestQueuedYouTubeLinkGetsItsDurationLater(t *testing.T) {
+func TestQueuedYouTubeLinkGetsItsDetailsLater(t *testing.T) {
 	s, _ := liveRoom(t, nil)
 	resolver := &detailsResolver{release: make(chan struct{})}
 	s.youtube = resolver
@@ -49,11 +49,11 @@ func TestQueuedYouTubeLinkGetsItsDurationLater(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		items = client.Snapshot().Playlist.Items
-		if len(items) == 1 && items[0].Media != nil && items[0].Media.DurationSeconds == 212 {
+		if len(items) == 1 && items[0].Media != nil && items[0].Media.DurationSeconds == 212 && items[0].Channel == "A channel" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the duration was never filled in: %#v", items[0].Media)
+			t.Fatalf("the details were never filled in: %#v, %#v", items[0], items[0].Media)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -61,13 +61,16 @@ func TestQueuedYouTubeLinkGetsItsDurationLater(t *testing.T) {
 		t.Fatalf("filling in the duration changed the item: %#v", items[0])
 	}
 
-	// A link queued with its duration is not looked up again.
+	// A link queued with its duration and channel is not looked up again.
 	before := resolver.inspects.Load()
-	if _, err := s.AppendPlaylist([]PlaylistInput{{Label: "Known", Source: link + "2", DurationSeconds: 30}}, false); err != nil {
+	if _, err := s.AppendPlaylist([]PlaylistInput{{Label: "Known", Source: link + "2", Channel: "Quick channel", DurationSeconds: 30}}, false); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if resolver.inspects.Load() != before {
-		t.Fatal("a link with a known duration was inspected again")
+		t.Fatal("a link with known details was inspected again")
+	}
+	if items = client.Snapshot().Playlist.Items; len(items) != 2 || items[1].Channel != "Quick channel" {
+		t.Fatalf("the channel given when queueing was not kept: %#v", items)
 	}
 }

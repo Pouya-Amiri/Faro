@@ -140,6 +140,8 @@ type PlaylistInput struct {
 	Source string          `json:"source,omitempty"`
 	URL    string          `json:"url,omitempty"`
 	Media  *protocol.Media `json:"media,omitempty"`
+	// Channel names who published an online video, when known.
+	Channel string `json:"channel,omitempty"`
 	// DurationSeconds is a duration the page already knows, such as the one
 	// yt-dlp reported for a YouTube link.
 	DurationSeconds float64 `json:"durationSeconds,omitempty"`

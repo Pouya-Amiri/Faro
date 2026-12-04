@@ -146,15 +146,22 @@ func (r *Resolver) inspect(ctx context.Context, source string) (Info, error) {
 	return infoFrom(metadata, r.ytDlpPath()), nil
 }
 
-// Title returns a video's title quickly from YouTube's oEmbed endpoint, the
-// one embeds use, without starting yt-dlp. It fails for private, removed and
-// non-video links (a channel's /live address), which need Inspect instead.
-func (r *Resolver) Title(ctx context.Context, source string) (string, error) {
+// QuickInfo is what YouTube tells about a video at once.
+type QuickInfo struct {
+	Title   string `json:"title"`
+	Channel string `json:"channel,omitempty"`
+}
+
+// QuickInfo returns a video's title and channel quickly from YouTube's
+// oEmbed endpoint, the one embeds use, without starting yt-dlp. It fails for
+// private, removed and non-video links (a channel's /live address), which
+// need Inspect instead.
+func (r *Resolver) QuickInfo(ctx context.Context, source string) (QuickInfo, error) {
 	if !IsURL(source) {
-		return "", errors.New("a YouTube URL is required")
+		return QuickInfo{}, errors.New("a YouTube URL is required")
 	}
 	if info, ok := r.cachedInfo(source); ok && info.Title != "" {
-		return info.Title, nil
+		return QuickInfo{Title: info.Title, Channel: info.Channel}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -164,7 +171,7 @@ func (r *Resolver) Title(ctx context.Context, source string) (string, error) {
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+url.Values{"format": {"json"}, "url": {strings.TrimSpace(source)}}.Encode(), nil)
 	if err != nil {
-		return "", err
+		return QuickInfo{}, err
 	}
 	client := r.httpClient
 	if client == nil {
@@ -172,21 +179,22 @@ func (r *Resolver) Title(ctx context.Context, source string) (string, error) {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", err
+		return QuickInfo{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("YouTube oEmbed returned %s", response.Status)
+		return QuickInfo{}, fmt.Errorf("YouTube oEmbed returned %s", response.Status)
 	}
 	var embed struct {
-		Title string `json:"title"`
+		Title  string `json:"title"`
+		Author string `json:"author_name"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&embed); err != nil {
-		return "", err
+		return QuickInfo{}, err
 	}
-	title := strings.TrimSpace(embed.Title)
-	if title == "" {
-		return "", errors.New("YouTube oEmbed returned no title")
+	info := QuickInfo{Title: strings.TrimSpace(embed.Title), Channel: strings.TrimSpace(embed.Author)}
+	if info.Title == "" {
+		return QuickInfo{}, errors.New("YouTube oEmbed returned no title")
 	}
-	return title, nil
+	return info, nil
 }

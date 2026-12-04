@@ -1194,6 +1194,10 @@ func validatePlaylist(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, e
 	for index, item := range items {
 		item.Label = strings.TrimSpace(item.Label)
 		item.URL = strings.TrimSpace(item.URL)
+		item.Channel = strings.TrimSpace(item.Channel)
+		if utf8.RuneCountInString(item.Channel) > maxMediaTitleRunes {
+			return nil, invalid("invalid_playlist", "playlist channel name is too long")
+		}
 		if item.Label == "" || (item.URL == "" && (item.Media == nil || item.Media.Fingerprint == "")) {
 			return nil, invalid("invalid_playlist", "playlist items require a label and a URL or media identity")
 		}
@@ -1211,7 +1215,7 @@ func validatePlaylist(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, e
 			}
 			total += len(item.Media.Title) + len(item.Media.Fingerprint)
 		}
-		total += len(item.Label) + len(item.URL)
+		total += len(item.Label) + len(item.URL) + len(item.Channel)
 		if total > maxPlaylistText {
 			return nil, invalid("invalid_playlist", "playlist text is too large")
 		}

@@ -800,7 +800,7 @@ func (s *Service) showPlayerQueue(playlist protocol.Playlist) {
 	}
 	entries := make([]player.QueueEntry, len(playlist.Items))
 	for i, item := range playlist.Items {
-		entries[i] = player.QueueEntry{Title: queueTitle(item), Current: i == playlist.Selected}
+		entries[i] = player.QueueEntry{Title: queueTitle(item), Channel: item.Channel, Current: i == playlist.Selected}
 	}
 	ctx, cancel := context.WithTimeout(s.root, 2*time.Second)
 	defer cancel()

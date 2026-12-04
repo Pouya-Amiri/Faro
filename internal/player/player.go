@@ -88,7 +88,9 @@ type CacheRangesPlayer interface {
 
 // QueueEntry is one item of the room's queue as a player shows it.
 type QueueEntry struct {
-	Title   string `json:"title"`
+	Title string `json:"title"`
+	// Channel names who published an online video, when known.
+	Channel string `json:"channel,omitempty"`
 	Current bool   `json:"current"`
 }
 

@@ -116,5 +116,8 @@ func (d *Desktop) ChooseCookiesFile() (string, error) {
 	}).PromptForSingleSelection()
 }
 
-// YouTubeTitle returns a video's title without waiting for yt-dlp.
-func (d *Desktop) YouTubeTitle(source string) (string, error) { return d.service.YouTubeTitle(source) }
+// YouTubeQuickInfo returns a video's title and channel without waiting for
+// yt-dlp.
+func (d *Desktop) YouTubeQuickInfo(source string) (youtube.QuickInfo, error) {
+	return d.service.YouTubeQuickInfo(source)
+}

@@ -35,7 +35,9 @@ type Segment struct {
 }
 
 type Info struct {
-	Title    string  `json:"title"`
+	Title string `json:"title"`
+	// Channel is the name of the channel that published the video.
+	Channel  string  `json:"channel,omitempty"`
 	Duration float64 `json:"duration"`
 	// Live is set for a broadcast that is live now. Its duration, if any,
 	// is the length of the window the provider serves, not of the video.
@@ -425,6 +427,8 @@ type extractChapter struct {
 
 type extractOutput struct {
 	Title            string           `json:"title"`
+	Channel          string           `json:"channel"`
+	Uploader         string           `json:"uploader"`
 	IsLive           bool             `json:"is_live"`
 	LiveStatus       string           `json:"live_status"`
 	Duration         float64          `json:"duration"`
@@ -472,7 +476,7 @@ func infoFrom(metadata extractOutput, executable string) Info {
 		segments = append(segments, Segment{Start: chapter.Start, End: chapter.End, Category: chapter.Category, Title: firstNonEmpty(chapter.Title, "SponsorBlock segment")})
 	}
 	live := metadata.LiveStatus == "is_live" || metadata.LiveStatus == "" && metadata.IsLive
-	return Info{Title: metadata.Title, Duration: metadata.Duration, Live: live, Thumbnail: metadata.Thumbnail, Qualities: qualities, Segments: segments, Backend: executable}
+	return Info{Title: metadata.Title, Channel: strings.TrimSpace(firstNonEmpty(metadata.Channel, metadata.Uploader)), Duration: metadata.Duration, Live: live, Thumbnail: metadata.Thumbnail, Qualities: qualities, Segments: segments, Backend: executable}
 }
 
 func streamFrom(metadata extractOutput, height int) Stream {

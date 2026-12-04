@@ -186,7 +186,7 @@ func TestBotCheckPointsAtSignIn(t *testing.T) {
 	}
 }
 
-func TestTitleUsesOEmbedOrKnownDetails(t *testing.T) {
+func TestQuickInfoUsesOEmbedOrKnownDetails(t *testing.T) {
 	var requested atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		requested.Store(request.URL.Query().Get("url"))
@@ -198,26 +198,26 @@ func TestTitleUsesOEmbedOrKnownDetails(t *testing.T) {
 	}))
 	defer server.Close()
 	resolver := &Resolver{oembedURL: server.URL, httpClient: server.Client()}
-	title, err := resolver.Title(context.Background(), "https://www.youtube.com/watch?v=abc&t=5")
-	if err != nil || title != "Quick title" || requested.Load() != "https://www.youtube.com/watch?v=abc&t=5" {
-		t.Fatalf("title = %q, err = %v, requested %v", title, err, requested.Load())
+	quick, err := resolver.QuickInfo(context.Background(), "https://www.youtube.com/watch?v=abc&t=5")
+	if err != nil || quick != (QuickInfo{Title: "Quick title", Channel: "Someone"}) || requested.Load() != "https://www.youtube.com/watch?v=abc&t=5" {
+		t.Fatalf("quick info = %+v, err = %v, requested %v", quick, err, requested.Load())
 	}
-	if _, err := resolver.Title(context.Background(), "https://www.youtube.com/watch?v=private"); err == nil {
+	if _, err := resolver.QuickInfo(context.Background(), "https://www.youtube.com/watch?v=private"); err == nil {
 		t.Fatal("a refused lookup returned a title")
 	}
-	if _, err := resolver.Title(context.Background(), "https://example.com/video"); err == nil {
+	if _, err := resolver.QuickInfo(context.Background(), "https://example.com/video"); err == nil {
 		t.Fatal("a non-YouTube link was looked up")
 	}
 
 	resolver.executable, resolver.runtimeArg = "yt-dlp", []string{"--js-runtimes", "node:/usr/bin/node"}
 	resolver.run = func(context.Context, string, ...string) ([]byte, error) {
-		return []byte(`{"title":"Full title","duration":10}`), nil
+		return []byte(`{"title":"Full title","channel":"A channel","uploader":"Uploader","duration":10}`), nil
 	}
 	if _, err := resolver.Inspect(context.Background(), "https://youtu.be/known"); err != nil {
 		t.Fatal(err)
 	}
-	if title, err := resolver.Title(context.Background(), "https://youtu.be/known"); err != nil || title != "Full title" {
-		t.Fatalf("known details were not used: %q, %v", title, err)
+	if quick, err := resolver.QuickInfo(context.Background(), "https://youtu.be/known"); err != nil || quick != (QuickInfo{Title: "Full title", Channel: "A channel"}) {
+		t.Fatalf("known details were not used: %+v, %v", quick, err)
 	}
 }
 

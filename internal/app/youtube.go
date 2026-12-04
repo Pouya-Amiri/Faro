@@ -16,17 +16,18 @@ const youtubeDetailsTimeout = 2 * time.Minute
 // errQueueUnchanged ends a queue edit that has nothing to change.
 var errQueueUnchanged = errors.New("queue unchanged")
 
-// YouTubeTitle returns a video's title quickly, without waiting for yt-dlp,
-// so a link can be queued at once. It fails for links that have no quick
-// title, such as a channel's /live address, which then need YouTubeInfo.
-func (s *Service) YouTubeTitle(source string) (string, error) {
-	titles, supported := s.youtube.(interface {
-		Title(context.Context, string) (string, error)
+// YouTubeQuickInfo returns a video's title and channel quickly, without
+// waiting for yt-dlp, so a link can be queued at once. It fails for links
+// that have no quick title, such as a channel's /live address, which then
+// need YouTubeInfo.
+func (s *Service) YouTubeQuickInfo(source string) (youtube.QuickInfo, error) {
+	quick, supported := s.youtube.(interface {
+		QuickInfo(context.Context, string) (youtube.QuickInfo, error)
 	})
 	if !supported {
-		return "", errors.New("quick YouTube titles are not available")
+		return youtube.QuickInfo{}, errors.New("quick YouTube details are not available")
 	}
-	return titles.Title(s.root, source)
+	return quick.QuickInfo(s.root, source)
 }
 
 type youtubeAccounts interface {
@@ -59,13 +60,13 @@ func (s *Service) CheckYouTubeAccount() (youtube.AccountStatus, error) {
 	return accounts.CheckAccount(s.root)
 }
 
-// fillYouTubeDetails adds the duration to YouTube links that were queued
-// before yt-dlp had read it. The page queues a link as soon as its title is
-// known; the rest of its details follow here. The duration is set only on
-// the item this participant added, and only while it is still unknown.
+// fillYouTubeDetails adds the duration and channel to YouTube links that
+// were queued before yt-dlp had read them. The page queues a link as soon as
+// its title is known; the rest of its details follow here. They are set only
+// on the item this participant added, and only while still unknown.
 func (s *Service) fillYouTubeDetails(client *faroclient.Client, items []protocol.PlaylistItem) {
 	for _, item := range items {
-		if item.URL == "" || !youtube.IsURL(item.URL) || item.Media == nil || item.Media.DurationSeconds > 0 {
+		if item.URL == "" || !youtube.IsURL(item.URL) || item.Media == nil || item.Media.DurationSeconds > 0 && item.Channel != "" {
 			continue
 		}
 		go s.fillYouTubeDuration(client, item.ID, item.URL)
@@ -84,8 +85,13 @@ func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source 
 		}
 	}()
 	info, err := s.youtube.Inspect(ctx, source)
-	if err != nil || info.Live || info.Duration <= 0 || ctx.Err() != nil {
+	if err != nil || ctx.Err() != nil {
 		return
+	}
+	duration := info.Duration
+	if info.Live {
+		// A live broadcast's duration is not its length.
+		duration = 0
 	}
 	err = s.editPlaylist(client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		for index := range items {
@@ -93,16 +99,27 @@ func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source 
 			if item.ID != itemID {
 				continue
 			}
-			if item.URL != source || item.Media == nil || item.Media.DurationSeconds > 0 {
+			if item.URL != source || item.Media == nil {
 				return nil, errQueueUnchanged
 			}
-			item.Media.DurationSeconds = info.Duration
+			changed := false
+			if item.Media.DurationSeconds <= 0 && duration > 0 {
+				item.Media.DurationSeconds = duration
+				changed = true
+			}
+			if item.Channel == "" && info.Channel != "" {
+				item.Channel = info.Channel
+				changed = true
+			}
+			if !changed {
+				return nil, errQueueUnchanged
+			}
 			return items, nil
 		}
 		return nil, errQueueUnchanged
 	})
 	if err != nil && !errors.Is(err, errQueueUnchanged) {
-		s.log("youtube: could not add the duration of a queued link: %v", err)
+		s.log("youtube: could not add the details of a queued link: %v", err)
 	}
 }
 

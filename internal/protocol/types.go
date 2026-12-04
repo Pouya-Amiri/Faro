@@ -178,7 +178,10 @@ type PlaylistItem struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	URL   string `json:"url,omitempty"`
-	Media *Media `json:"media,omitempty"`
+	// Channel names who published an online video, such as a YouTube
+	// channel, when known.
+	Channel string `json:"channel,omitempty"`
+	Media   *Media `json:"media,omitempty"`
 }
 
 type Playlist struct {

@@ -115,12 +115,12 @@ func TestFaroPlayerShowsCachedRanges(t *testing.T) {
 func TestFaroPlayerShowsQueue(t *testing.T) {
 	instance, server := newFaroPlayerForTest(t)
 	seen := commandsSent(t, instance, server, 2)
-	entries := []player.QueueEntry{{Title: "First", Current: true}, {Title: "Second"}}
+	entries := []player.QueueEntry{{Title: "First", Channel: "A channel", Current: true}, {Title: "Second"}}
 	if err := instance.ShowQueue(context.Background(), entries); err != nil {
 		t.Fatal(err)
 	}
 	encoded, _ := json.Marshal(<-seen)
-	want := `["set_property","faro-queue",[{"current":true,"title":"First"},{"current":false,"title":"Second"}]]`
+	want := `["set_property","faro-queue",[{"channel":"A channel","current":true,"title":"First"},{"current":false,"title":"Second"}]]`
 	if string(encoded) != want {
 		t.Fatalf("queue command = %s, want %s", encoded, want)
 	}

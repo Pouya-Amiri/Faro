@@ -435,7 +435,7 @@ function basename(path) { return String(path).split(/[\\/]/).filter(Boolean).pop
 function isYouTubeURL(source) { return /^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.)?youtube-nocookie\.com)(?:[\/?#:]|$)/i.test(String(source || "").trim()); }
 function self() { return snapshot?.participants?.find((person) => person.id === snapshot.selfId); }
 function canControl() { const me = self(); return snapshot?.room?.mode === "collaborative" || me?.role === "owner" || me?.role === "moderator"; }
-function playlistInputs() { return (snapshot?.playlist?.items || []).map(({ id, label, url, media }) => ({ id, label, url: url || "", media: media || null, source: "" })); }
+function playlistInputs() { return (snapshot?.playlist?.items || []).map(({ id, label, url, channel, media }) => ({ id, label, url: url || "", channel: channel || "", media: media || null, source: "" })); }
 
 function normalizeSnapshot(value) {
   if (!value) return null;
@@ -1814,7 +1814,18 @@ function renderPlaylist() {
       status.title = youtubeSupport.problem;
     }
 
-    metaCol.append(label, status);
+    // The channel leads the line under the title, as on YouTube.
+    const subline = document.createElement("span");
+    subline.className = "queue-subline";
+    if (item.channel) {
+      const channel = document.createElement("span");
+      channel.className = "queue-channel";
+      channel.textContent = item.channel;
+      channel.title = item.channel;
+      subline.append(channel);
+    }
+    subline.append(status);
+    metaCol.append(label, subline);
 
     const duration = document.createElement("span");
     duration.className = "queue-duration";
@@ -1983,10 +1994,10 @@ async function prepareYouTubeSource(source) {
   return info;
 }
 
-// What a link needs to be queued: its title, and its duration when already
-// known. yt-dlp takes seconds to read a video's details, but YouTube's quick
-// title lookup answers at once, so the link is queued with that and the
-// backend adds the duration when yt-dlp has it. Links without a quick title
+// What a link needs to be queued: its title and channel, and its duration
+// when already known. yt-dlp takes seconds to read a video's details, but
+// YouTube's quick lookup answers at once, so the link is queued with that and
+// the backend adds the rest when yt-dlp has it. Links without a quick title
 // (private or removed videos, a channel's /live address) and devices that
 // cannot play YouTube wait for yt-dlp, so its error is shown instead.
 async function queueableYouTubeInfo(source) {
@@ -1994,7 +2005,7 @@ async function queueableYouTubeInfo(source) {
   const details = prepareYouTubeSource(source);
   if (youtubeSupport.problem) return details;
   details.catch(() => {});
-  const quick = invoke("YouTubeTitle", source).then((title) => (title ? { title } : details), () => details);
+  const quick = invoke("YouTubeQuickInfo", source).then((info) => (info?.title ? info : details), () => details);
   return Promise.race([details, quick]);
 }
 
@@ -2783,7 +2794,7 @@ $("add-playlist").onclick = async () => {
   try {
     const info = await queueableYouTubeInfo(source);
     const label = info?.title || playlistSourceLabel(source);
-    await appendToPlaylist([{ id: "", label, source, url: "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
+    await appendToPlaylist([{ id: "", label, source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
     input.value = "";
     streamDrawer.classList.add("hidden");
   } catch (error) {
@@ -4059,7 +4070,7 @@ document.addEventListener("drop", async (event) => {
   if (/^https?:\/\//i.test(value.trim()) && snapshot && canControl()) {
     try {
       const source = value.trim(), info = await queueableYouTubeInfo(source);
-      await appendToPlaylist([{ id: "", label: info?.title || playlistSourceLabel(source), source, url: "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
+      await appendToPlaylist([{ id: "", label: info?.title || playlistSourceLabel(source), source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
     } catch (error) { showError(error); }
   }
 });
