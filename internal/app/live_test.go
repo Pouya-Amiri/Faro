@@ -255,3 +255,39 @@ func TestFailedNetworkSourceIsReloaded(t *testing.T) {
 		t.Fatal("a source that keeps failing was reloaded without limit")
 	}
 }
+
+// Switching players in a room closes the open one and opens the selected
+// item in the new player, which later starts use too.
+func TestChangePlayerReopensTheSelectedItem(t *testing.T) {
+	s, current := liveRoom(t, nil)
+	var requested []string
+	var mu sync.Mutex
+	start := s.startPlayer
+	s.startPlayer = func(ctx context.Context, request ConnectionRequest) (player.Player, error) {
+		mu.Lock()
+		requested = append(requested, request.Player+" "+request.Executable)
+		mu.Unlock()
+		return start(ctx, request)
+	}
+	first := playURL(t, s, "https://example.test/video.mp4", current)
+	if err := s.ChangePlayer("vlc", "/opt/vlc", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the selected item never opened in the new player", func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.player != nil && s.player != player.Player(first) && s.selectedItem != "" && !s.openingMedia
+	})
+	second := current()
+	if state, _ := second.State(context.Background()); state.Source != "https://example.test/video.mp4" {
+		t.Fatalf("the new player opened %q", state.Source)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requested) == 0 || requested[len(requested)-1] != "vlc /opt/vlc" {
+		t.Fatalf("players started: %q", requested)
+	}
+	if err := s.ChangePlayer("no such player", "", nil); err == nil {
+		t.Fatal("an unsupported player was accepted")
+	}
+}

@@ -749,6 +749,37 @@
                   </div>
 
                   <div class="form-group">
+                    <label for="settings-player" class="form-label">Media Player</label>
+                    <select id="settings-player" class="form-select">
+                      <option value="faro-player">Faro Player (Linux)</option>
+                      <option value="mpv">mpv (Recommended)</option>
+                      <option value="mpv.net">mpv.net</option>
+                      <option value="IINA">IINA (macOS)</option>
+                      <option value="Memento">Memento</option>
+                      <option value="VLC">VLC Media Player</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="settings-executable" class="form-label">Player Executable Path <span class="optional">(optional)</span></label>
+                    <div class="input-with-action">
+                      <input id="settings-executable" class="form-input" placeholder="Auto-detected binary" />
+                      <button id="settings-executable-browse" class="btn btn-secondary" type="button">Browse…</button>
+                    </div>
+                    <small id="settings-executable-status" class="field-status" aria-live="polite"></small>
+                  </div>
+                  <div class="form-group">
+                    <label for="settings-args" class="form-label">Extra Arguments <span class="optional">(optional)</span></label>
+                    <input id="settings-args" class="form-input" placeholder="e.g. --profile=fast" />
+                  </div>
+                  <div class="settings-player-actions">
+                    <small id="settings-player-hint" class="form-hint">Used the next time you join or host a room.</small>
+                    <button id="settings-player-apply" class="btn btn-secondary btn-sm" type="button" disabled><span>Use This Player</span></button>
+                  </div>
+                  <div id="settings-error" class="form-error" role="alert"></div>
+
+                  <hr class="pref-divider" />
+
+                  <div class="form-group">
                     <label for="skip-seconds" class="form-label">Skip Interval (seconds)</label>
                     <div class="number-stepper" role="group" aria-label="Skip interval in seconds">
                       <button id="skip-decrease" type="button" aria-label="Decrease skip interval">−</button>

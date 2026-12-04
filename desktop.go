@@ -92,6 +92,14 @@ func (d *Desktop) SupportedPlayers() []string { return app.SupportedPlayers() }
 
 func (d *Desktop) DetectPlayers() []app.DetectedPlayer { return app.DetectPlayers() }
 
+// ChangePlayer switches the room's player to another one, once it is found.
+func (d *Desktop) ChangePlayer(player, executable string, args []string) error {
+	if _, err := app.PlayerExecutable(player, executable); err != nil {
+		return err
+	}
+	return d.service.ChangePlayer(player, executable, args)
+}
+
 func (d *Desktop) PlayerExecutable(player, executable string) (string, error) {
 	return app.PlayerExecutable(player, executable)
 }

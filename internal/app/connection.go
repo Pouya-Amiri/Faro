@@ -605,6 +605,34 @@ func (s *Service) ensurePlayer(intent playerStartIntent) (*faroclient.Client, pl
 	return client, started, nil
 }
 
+// ChangePlayer switches the media player this participant uses in the room.
+// A player that is open closes, and the queue's selected item opens in the
+// new one where the room is; the room's playback is not touched. Outside a
+// room there is nothing to switch: the next room starts with the request's
+// player.
+func (s *Service) ChangePlayer(name, executable string, args []string) error {
+	if err := validatePlayer(name); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.sessionCtx == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	s.request.Player, s.request.Executable = name, strings.TrimSpace(executable)
+	s.request.PlayerArgs = append([]string(nil), args...)
+	current, client, sessionCtx := s.player, s.client, s.sessionCtx
+	s.mu.Unlock()
+	s.log("player: switching to %s", name)
+	if current == nil {
+		// Nothing is open: the new player starts when something plays.
+		return nil
+	}
+	s.releasePlayer(current, "", false)
+	go s.startSelectedPlaylist(sessionCtx, client)
+	return nil
+}
+
 // releasePlayer closes target if it is still the player. closedByUser means
 // the player went away on its own (its window was closed or it exited):
 // automatic playback stays off until someone plays something, and the room

@@ -625,7 +625,7 @@ async function configurePlayerOptions() {
   } catch (_) {
     return;
   }
-  for (const prefix of ["join", "host"]) {
+  for (const prefix of ["join", "host", "settings"]) {
     const select = $(`${prefix}-player`);
     [...select.options].forEach((option) => {
       if (!supported.has(option.value.toLowerCase())) option.remove();
@@ -636,7 +636,7 @@ async function configurePlayerOptions() {
   }
 }
 
-const playerDetectionSequence = { join: 0, host: 0 };
+const playerDetectionSequence = { join: 0, host: 0, settings: 0 };
 function beginPlayerDetection(prefix) {
   const status = $(`${prefix}-executable-status`);
   status.className = "field-status";
@@ -707,6 +707,99 @@ async function detectInstalledPlayers() {
     showDetectedPlayer(prefix, path, false);
   }
 }
+
+// Preferences > Playback chooses the player. In a room the choice switches
+// the player at once; outside one it is what the next room starts with. The
+// join and host forms follow it either way.
+let settingsPlayerBaseline = "";
+function settingsPlayerValues() {
+  const executable = $("settings-executable");
+  return {
+    player: $("settings-player").value,
+    // A detected location is found again, so only a chosen one is kept.
+    executable: executable.dataset.detected ? "" : executable.value.trim(),
+    playerArgs: $("settings-args").value.trim()
+  };
+}
+
+function hydrateSettingsPlayer() {
+  const select = $("settings-player");
+  select.value = preferences.player;
+  if (select.value !== preferences.player) select.value = select.options[0]?.value || "";
+  select._syncCustomSelect?.();
+  const executable = $("settings-executable");
+  executable.value = preferences.executable || "";
+  executable.dataset.detected = "";
+  $("settings-args").value = preferences.playerArgs || "";
+  $("settings-error").textContent = "";
+  settingsPlayerBaseline = JSON.stringify(settingsPlayerValues());
+  renderSettingsPlayer();
+  // Finding the saved player is not a change, unless the user made one
+  // meanwhile.
+  const sequence = playerDetectionSequence.settings + 1;
+  void detectPlayer("settings", false).then(() => {
+    if (sequence === playerDetectionSequence.settings) settingsPlayerBaseline = JSON.stringify(settingsPlayerValues());
+    renderSettingsPlayer();
+  });
+}
+
+function renderSettingsPlayer() {
+  const inRoom = Boolean(snapshot);
+  const changed = JSON.stringify(settingsPlayerValues()) !== settingsPlayerBaseline;
+  const button = $("settings-player-apply");
+  if (button.dataset.busy !== "true") button.querySelector("span").textContent = inRoom ? "Switch Player" : "Save";
+  button.disabled = !changed;
+  $("settings-player-hint").textContent = inRoom
+    ? "Switching closes your player and opens the current video in the new one, where the room is."
+    : "Used the next time you join or host a room.";
+}
+
+async function applySettingsPlayer() {
+  $("settings-error").textContent = "";
+  const values = settingsPlayerValues();
+  const executable = $("settings-executable").value.trim();
+  const args = parseArguments(values.playerArgs);
+  const inRoom = Boolean(snapshot);
+  try {
+    if (inRoom) await invoke("ChangePlayer", values.player, executable, args);
+    else await invoke("PlayerExecutable", values.player, executable);
+  } catch (error) {
+    $("settings-error").textContent = errorText(error);
+    return;
+  }
+  savePreferences(values);
+  if (inRoom && lastConnectionRequest) lastConnectionRequest = { ...lastConnectionRequest, player: values.player, executable, playerArgs: args };
+  for (const prefix of ["join", "host"]) {
+    $(`${prefix}-player`).value = values.player;
+    $(`${prefix}-player`)._syncCustomSelect?.();
+    $(`${prefix}-executable`).value = values.executable;
+    $(`${prefix}-executable`).dataset.detected = "";
+    $(`${prefix}-args`).value = values.playerArgs;
+    void detectPlayer(prefix, false);
+  }
+  settingsPlayerBaseline = JSON.stringify(values);
+  renderConnectionInfo();
+  const name = $("settings-player").selectedOptions[0]?.textContent || values.player;
+  showToast(inRoom ? `Switched to ${name}` : `${name} will be used for the next room`);
+}
+
+$("settings-player").addEventListener("change", () => {
+  $("settings-error").textContent = "";
+  void detectPlayer("settings", true).then(renderSettingsPlayer);
+  renderSettingsPlayer();
+});
+$("settings-executable").addEventListener("input", (event) => {
+  playerDetectionSequence.settings++;
+  event.target.dataset.detected = "";
+  event.target.classList.remove("player-detected");
+  const status = $("settings-executable-status");
+  status.className = "field-status";
+  status.textContent = event.target.value.trim() ? "Using custom location" : "";
+  renderSettingsPlayer();
+});
+$("settings-args").addEventListener("input", renderSettingsPlayer);
+$("settings-executable-browse").onclick = () => chooseExecutable("settings");
+$("settings-player-apply").onclick = () => withButtonLoading($("settings-player-apply"), applySettingsPlayer, "Switching").catch(showError);
 
 function connectionRequest(prefix, invite) {
   return {
@@ -2240,7 +2333,8 @@ function renderConnectionInfo() {
   const certStr = hosted.fingerprint
     ? `${String(hosted.fingerprint).slice(0, 20)}…`
     : (snapshot ? "Pinned by invite" : "—");
-  const playerStr = lastConnectionRequest?.player || preferences.player || "—";
+  const playerStr = (snapshot && lastConnectionRequest?.player) || preferences.player || "—";
+  renderSettingsPlayer();
   const roomStr = snapshot?.room?.id ? `#${snapshot.room.id}` : "—";
   const peopleStr = snapshot?.participants ? `${snapshot.participants.length} user${snapshot.participants.length === 1 ? "" : "s"}` : "—";
   const statusStr = capitalize(connectionState);
@@ -3112,6 +3206,7 @@ document.addEventListener("keydown", (event) => {
   items[next].focus();
 }, true);
 function openPreferences() {
+  if (!$("settings-dialog").open) hydrateSettingsPlayer();
   renderConnectionInfo();
   void refreshTrayStatus();
   void refreshQuitConfirmation();
