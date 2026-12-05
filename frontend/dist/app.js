@@ -19,7 +19,9 @@ let playerOpen = false;
 let hosted = { running: false };
 let lastConnectionRequest = null;
 let connectionState = "disconnected";
-let playlistHistory = [];
+// canUndoPlaylist tells whether this participant's last queue edit can be
+// undone; the backend keeps the edits.
+let canUndoPlaylist = false;
 let draggedPlaylistIndex = -1;
 let toastTimer = 0;
 let lastToast = { message: "", at: 0 };
@@ -1839,7 +1841,7 @@ function renderPlaylist() {
   const allowed = canControl(), items = snapshot.playlist.items || [];
   $("playlist-count").textContent = items.length;
   $("playlist-empty").classList.toggle("hidden", items.length > 0);
-  $("undo-playlist").disabled = !allowed || playlistHistory.length === 0;
+  $("undo-playlist").disabled = !allowed || !canUndoPlaylist;
   $("shuffle-playlist").disabled = !allowed || items.length < 2;
   $("shuffle-all").disabled = !allowed || items.length < 2;
   $("save-playlist-file").disabled = items.length === 0;
@@ -1854,7 +1856,7 @@ function renderPlaylist() {
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
     youtubePlaying, youtubeMaxHeight(), precache,
-    snapshot.participants.map((person) => [person.id, person.availableMedia])
+    snapshot.participants.map((person) => [person.id, person.name, person.availableMedia])
   ]);
   if (key === playlistRenderKey && list.childElementCount === items.length) return;
   playlistRenderKey = key;
@@ -1884,11 +1886,21 @@ function renderPlaylist() {
 
     const local = item.url || availability[item.id];
     const receiving = streamState.state === "active" && (snapshot.streamOffers || []).some((offer) => offer.id === streamState.offerId && offer.media?.fingerprint === item.media?.fingerprint);
-    const fromFriend = !local && !receiving && streamingAvailable && friendHasFile(item.media);
+    const friend = !local && !receiving && streamingAvailable ? friendCopy(item.media) : null;
+    const fromFriend = Boolean(friend) && friend.state !== "full";
     row.classList.toggle("needs-file", !local && !receiving && !fromFriend);
     const status = document.createElement("span");
     status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
-    status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file" : fromFriend ? "Streams from a friend" : "Choose a local copy";
+    status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file"
+      : friend?.state === "sharing" ? `Streams from ${friend.name}`
+      : friend?.state === "full" ? `${friend.name}'s share is full`
+      : friend?.state === "has" ? `${friend.name} has it`
+      : "Choose a local copy";
+    if (friend) status.title = {
+      sharing: `${friend.name} is sharing this file; it streams to you when it plays.`,
+      full: `${friend.name} is sharing this file with as many people as they allow. It streams to you once a place frees up, or locate your own copy.`,
+      has: `${friend.name} has this file. It streams to you when it plays if they share files automatically; otherwise ask them to share it.`,
+    }[friend.state];
     const substitute = substitutes[item.id];
     if (substitute) {
       const timing = substituteTimingLabel(substitute.timing);
@@ -2132,6 +2144,21 @@ function friendsMissing(media) {
   return Boolean(media?.fingerprint && (snapshot?.participants || []).some((person) => person.id !== snapshot.selfId && !(person.availableMedia || []).includes(media.fingerprint)));
 }
 
+// friendCopy tells how a friend can provide an item's file: "sharing" (a
+// share with room for one more), "full" (every share of it is full) or
+// "has" (a friend has the file but is not sharing it yet), with the
+// friend's name; null when no friend has it.
+function friendCopy(media) {
+  if (!media?.fingerprint || !snapshot) return null;
+  const nameOf = (id) => snapshot.participants.find((person) => person.id === id)?.name || "A friend";
+  const offers = (snapshot.streamOffers || []).filter((offer) => offer.providerId !== snapshot.selfId && offer.media?.fingerprint === media.fingerprint);
+  const open = offers.find((offer) => offer.viewerCount < offer.maxViewers);
+  if (open) return { state: "sharing", name: nameOf(open.providerId) };
+  if (offers.length) return { state: "full", name: nameOf(offers[0].providerId) };
+  const holder = snapshot.participants.find((person) => person.id !== snapshot.selfId && (person.availableMedia || []).includes(media.fingerprint));
+  return holder ? { state: "has", name: holder.name || "A friend" } : null;
+}
+
 function friendHasFile(media) {
   return Boolean(media?.fingerprint && (snapshot?.participants || []).some((person) => person.id !== snapshot.selfId && (person.availableMedia || []).includes(media.fingerprint)));
 }
@@ -2222,28 +2249,33 @@ function selectedSourceURL() {
   return selected >= 0 ? snapshot.playlist.items[selected]?.url || "" : "";
 }
 
-function rememberPlaylist(previous) {
-  if (!previous) return;
-  playlistHistory.push(previous);
-  if (playlistHistory.length > 20) playlistHistory.shift();
+// refreshUndo asks whether the last queue edit made here can be undone: not
+// once someone else changed the queue since.
+async function refreshUndo() {
+  if (!snapshot || !hasBackend) return;
+  const epoch = roomEpoch;
+  try {
+    const value = Boolean(await invoke("CanUndoPlaylist"));
+    if (epoch !== roomEpoch || value === canUndoPlaylist) return;
+    canUndoPlaylist = value;
+    render();
+  } catch (_) {}
 }
 
 // Replaces the whole queue. Edits computed from the queue on screen (a
-// shuffle, an undo) pass its revision, so if a friend changed the queue in the
+// shuffle) pass its revision, so if a friend changed the queue in the
 // meantime the server refuses instead of silently discarding their change.
-async function updatePlaylist(items, { remember = true, basedOnScreen = false } = {}) {
-  const previous = remember && snapshot ? playlistInputs() : null;
+async function updatePlaylist(items, { basedOnScreen = false } = {}) {
   const baseRevision = basedOnScreen && snapshot ? snapshot.playlist.revision : null;
   await invoke("SetPlaylist", items, baseRevision);
-  rememberPlaylist(previous);
+  void refreshUndo();
 }
 
 // Single-item edits go by item ID and are applied by the backend to the
 // latest queue, so they never overwrite a concurrent edit.
 async function editPlaylistItem(method, ...args) {
-  const previous = snapshot ? playlistInputs() : null;
   await invoke(method, ...args);
-  rememberPlaylist(previous);
+  void refreshUndo();
 }
 
 async function removePlaylistItem(itemID) {
@@ -2545,9 +2577,8 @@ async function copyInvite() {
 // New items are appended by the backend to the room's latest queue, so a
 // friend's edit made while files are being inspected is not overwritten.
 async function appendToPlaylist(additions, play = false) {
-  const previous = snapshot ? playlistInputs() : null;
   const count = await invoke("AppendPlaylist", additions, play);
-  rememberPlaylist(previous);
+  void refreshUndo();
   return count;
 }
 
@@ -2799,7 +2830,7 @@ function closeRoomView() {
   playerOpen = false;
   playGeneration++;
   hosted = { running: false };
-  snapshot = null; timeline = []; playlistHistory = [];
+  snapshot = null; timeline = []; canUndoPlaylist = false;
   playlistRenderKey = ""; participantsRenderKey = ""; availabilityKey = "";
   renderChat();
   streamingAvailable = false;
@@ -3044,10 +3075,9 @@ $("clear-playlist").onclick = async () => {
 };
 $("undo-playlist").onclick = async () => {
   closePopovers();
-  const previous = playlistHistory.pop();
-  if (!previous) return;
-  try { await updatePlaylist(previous, { remember: false, basedOnScreen: true }); }
-  catch (error) { playlistHistory.push(previous); showError(error); }
+  try { await invoke("UndoPlaylist"); }
+  catch (error) { showError(error); }
+  void refreshUndo();
 };
 $("shuffle-playlist").onclick = () => {
   closePopovers();
@@ -4192,7 +4222,7 @@ document.addEventListener("contextmenu", (event) => {
       menuButton("Save queue to file…", act(() => $("save-playlist-file").click()), { disabled: !count }),
       menuButton("Copy queue as text", act(() => $("save-playlist").click()), { disabled: !count }),
       menuSeparator(),
-      menuButton("Undo last queue change", act(() => $("undo-playlist").click()), { disabled: !allowed || !playlistHistory.length }),
+      menuButton("Undo last queue change", act(() => $("undo-playlist").click()), { disabled: !allowed || !canUndoPlaylist }),
       menuButton("Clear queue…", act(() => $("clear-playlist").click()), { disabled: !allowed || !count, danger: true })
     ]);
     return;
@@ -4336,6 +4366,7 @@ function receive(event) {
     if (nextAvailabilityKey !== availabilityKey) {
       availabilityKey = nextAvailabilityKey;
       refreshAvailability();
+      refreshUndo();
     }
     if (!streamingAvailable && streamingCheckEpoch !== connectionEpoch) {
       streamingCheckEpoch = connectionEpoch;

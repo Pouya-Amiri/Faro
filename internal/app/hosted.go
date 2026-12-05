@@ -165,7 +165,7 @@ func (s *Service) restoreHostedQueue(client *faroclient.Client) {
 	if len(queue.Items) == 0 || len(client.Snapshot().Playlist.Items) != 0 {
 		return
 	}
-	if err := s.publishPlaylist(client, queue.Items, nil); err != nil {
+	if err := s.publishPlaylist(client, queue.Items, nil, nil); err != nil {
 		s.log("hosting: could not bring back the queue: %v", err)
 		return
 	}

@@ -117,6 +117,7 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	s.manualSource = ""
 	// Substitutes belong to the queue items of one room session.
 	s.substitutes = make(map[string]substitute)
+	s.queueUndo = nil
 	s.timeline, s.substituting = timeline{}, false
 	s.sponsorSegments = nil
 	s.lastSponsorEnd = 0

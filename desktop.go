@@ -233,6 +233,13 @@ func (d *Desktop) AppendPlaylist(items []app.PlaylistInput, play bool) (int, err
 	return d.service.AppendPlaylist(items, play)
 }
 
+// UndoPlaylist undoes this participant's last queue edit, unless someone
+// changed the queue since.
+func (d *Desktop) UndoPlaylist() error { return d.service.UndoPlaylist() }
+
+// CanUndoPlaylist reports whether UndoPlaylist would undo an edit.
+func (d *Desktop) CanUndoPlaylist() bool { return d.service.CanUndoPlaylist() }
+
 func (d *Desktop) SelectPlaylist(index int, itemID string) error {
 	return d.service.SelectPlaylist(index, itemID)
 }

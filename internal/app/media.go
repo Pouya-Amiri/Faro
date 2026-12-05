@@ -477,7 +477,7 @@ func (s *Service) stopSelectedPlayback(client *faroclient.Client, selectedID str
 
 // SetPlaylist replaces the room's queue. With baseRevision set it applies
 // only if the queue is still at that revision, so a whole-queue edit computed
-// from what this participant saw (a shuffle, an undo) never discards a change
+// from what this participant saw (a shuffle) never discards a change
 // someone else made meanwhile; it fails with a conflict instead.
 func (s *Service) SetPlaylist(inputs []PlaylistInput, baseRevision *uint64) error {
 	client, err := s.connected()
@@ -488,7 +488,8 @@ func (s *Service) SetPlaylist(inputs []PlaylistInput, baseRevision *uint64) erro
 	if err != nil {
 		return err
 	}
-	if err := s.publishPlaylist(client, items, baseRevision); err != nil {
+	before := client.Snapshot().Playlist.Items
+	if err := s.publishPlaylist(client, items, baseRevision, before); err != nil {
 		return err
 	}
 	s.reportSkippedMedia(skipped)
@@ -586,7 +587,7 @@ func (s *Service) editPlaylist(client *faroclient.Client, change func([]protocol
 			return err
 		}
 		revision := playlist.Revision
-		err = s.publishPlaylist(client, items, &revision)
+		err = s.publishPlaylist(client, items, &revision, playlist.Items)
 		var commandErr *faroclient.CommandError
 		if err == nil || !errors.As(err, &commandErr) || commandErr.Code != protocol.ErrorPlaylistConflict || attempt == playlistEditAttempts {
 			return err
@@ -677,9 +678,25 @@ func (s *Service) resolvePlaylistInputs(inputs []PlaylistInput) ([]protocol.Play
 // before acknowledging the edit, so the selection is applied at once: a
 // removed item stops playing before this returns. A load the edit needs
 // runs in the background, so the edit never waits behind one.
-func (s *Service) publishPlaylist(client *faroclient.Client, items []protocol.PlaylistItem, baseRevision *uint64) error {
+// publishPlaylist makes items the room's queue. An edit made here passes
+// the queue it replaces as before, so it can be undone.
+func (s *Service) publishPlaylist(client *faroclient.Client, items []protocol.PlaylistItem, baseRevision *uint64, before []protocol.PlaylistItem) error {
+	// Items get their IDs here rather than from the server, so the queue
+	// the edit made is known exactly.
+	for index := range items {
+		if items[index].ID == "" {
+			id, err := newPlaylistItemID()
+			if err != nil {
+				return err
+			}
+			items[index].ID = id
+		}
+	}
 	if err := client.SetPlaylist(protocol.PlaylistSet{Items: items, BaseRevision: baseRevision}); err != nil {
 		return err
+	}
+	if before != nil {
+		s.recordQueueEdit(client, before, items)
 	}
 	s.mu.RLock()
 	sessionCtx := s.sessionCtx

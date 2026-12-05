@@ -267,8 +267,10 @@ type Service struct {
 	substituting bool
 	// endOfFile is what happens at the end of the media; endHeld is set
 	// while the player keeps the last frame for it.
-	endOfFile               EndOfFile
-	endHeld                 bool
+	endOfFile EndOfFile
+	endHeld   bool
+	// queueUndo holds the queue edits made here, latest last.
+	queueUndo               []queueEdit
 	localServer             *faroserver.Server
 	serverStarting          bool
 	serverCancel            context.CancelFunc
