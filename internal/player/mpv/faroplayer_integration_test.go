@@ -31,9 +31,6 @@ func TestFaroPlayerIntegrationDrivesPlayback(t *testing.T) {
 	}
 	defer instance.Close()
 
-	if !instance.Capabilities().ResolvesYouTube {
-		t.Fatal("Faro Player should resolve YouTube itself")
-	}
 	if err := instance.Open(ctx, media); err != nil {
 		t.Fatal(err)
 	}

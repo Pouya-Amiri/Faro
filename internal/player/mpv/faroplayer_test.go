@@ -25,18 +25,6 @@ func TestFaroPlayerStartsADedicatedControlledWindow(t *testing.T) {
 	}
 }
 
-func TestOnlyFaroPlayerResolvesYouTubeItself(t *testing.T) {
-	if !(&MPV{profile: ProfileFaroPlayer}).Capabilities().ResolvesYouTube {
-		t.Fatal("Faro Player should resolve YouTube itself")
-	}
-	if (&MPV{profile: ProfileMPV}).Capabilities().ResolvesYouTube {
-		t.Fatal("mpv should be given resolved streams")
-	}
-	if loadTimeout(ProfileFaroPlayer) <= loadTimeout(ProfileMPV) {
-		t.Fatal("Faro Player needs longer to load pages it resolves itself")
-	}
-}
-
 // commandsSent answers every request on server and returns the commands.
 func commandsSent(t *testing.T, instance *MPV, server net.Conn, count int) <-chan []any {
 	t.Helper()

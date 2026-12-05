@@ -20,10 +20,10 @@ const (
 	ProfileMPVNet  Profile = "mpv.net"
 	ProfileIINA    Profile = "iina"
 	ProfileMemento Profile = "memento"
-	// ProfileFaroPlayer is Faro Player, a GTK player that speaks mpv's IPC
-	// and adds native features: YouTube playback with its own quality,
-	// caption and dub menus, chat over the video, and a friend's download
-	// progress on the seek bar.
+	// ProfileFaroPlayer is Faro Player, a GTK player built on libmpv that
+	// speaks mpv's IPC. Faro resolves YouTube for it as for mpv, and it adds
+	// native features: chat over the video, the room's queue in a sidebar,
+	// and a friend's download progress on the seek bar.
 	ProfileFaroPlayer Profile = "faro-player"
 )
 

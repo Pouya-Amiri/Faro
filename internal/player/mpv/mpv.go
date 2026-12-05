@@ -25,13 +25,7 @@ import (
 const requestTimeout = 3 * time.Second
 
 // loadTimeout bounds how long Open waits for the player to load media.
-// Faro Player resolves YouTube pages itself (with yt-dlp) before loading.
-func loadTimeout(profile Profile) time.Duration {
-	if profile == ProfileFaroPlayer {
-		return 90 * time.Second
-	}
-	return 15 * time.Second
-}
+const loadTimeout = 15 * time.Second
 
 // wedgedWriteTimeout retires a player whose control channel has stopped
 // accepting writes for this long: mpv reads its IPC socket on its own
@@ -269,7 +263,7 @@ func waitForIPC(ctx context.Context, processDone <-chan error, path string, outp
 }
 
 func (m *MPV) Capabilities() player.Capabilities {
-	return player.Capabilities{PlaybackRate: true, URLs: true, ResolvesYouTube: m.profile == ProfileFaroPlayer}
+	return player.Capabilities{PlaybackRate: true, URLs: true}
 }
 
 // ShowCachedRanges draws ranges on Faro Player's seek bar. Other players
@@ -413,7 +407,7 @@ func (m *MPV) openSource(ctx context.Context, source string) error {
 	case <-ctx.Done():
 		m.clearLoad(loaded)
 		return ctx.Err()
-	case <-time.After(loadTimeout(m.profile)):
+	case <-time.After(loadTimeout):
 		m.clearLoad(loaded)
 		return errors.New("timed out waiting for the player to load media")
 	case <-m.done:

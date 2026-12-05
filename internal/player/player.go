@@ -9,11 +9,6 @@ type Capabilities struct {
 	PositionResolution time.Duration
 	PlaybackRate       bool
 	URLs               bool
-	// ResolvesYouTube is set for players that play YouTube page URLs
-	// themselves, with their own quality, caption and dub choices. Faro then
-	// opens the page URL instead of the streams it resolved, and resolves
-	// only for metadata such as SponsorBlock segments.
-	ResolvesYouTube bool
 }
 
 type Chapter struct {
