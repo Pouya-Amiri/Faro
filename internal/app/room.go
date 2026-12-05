@@ -359,10 +359,26 @@ func (s *Service) streamGateway(item protocol.PlaylistItem) string {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if stream := s.stream; stream != nil && stream.gateway != nil && (stream.phase == streamActive || stream.phase == streamResuming) && stream.media.Fingerprint == item.Media.Fingerprint {
+	if stream := s.stream; s.streamUnderwayLocked() && stream.media.Fingerprint == item.Media.Fingerprint {
 		return stream.gateway.URL()
 	}
 	return ""
+}
+
+// activeStreamGateway returns where the friend's stream under way plays
+// from, whatever it is of.
+func (s *Service) activeStreamGateway() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.streamUnderwayLocked() {
+		return s.stream.gateway.URL()
+	}
+	return ""
+}
+
+func (s *Service) streamUnderwayLocked() bool {
+	stream := s.stream
+	return stream != nil && stream.gateway != nil && (stream.phase == streamActive || stream.phase == streamResuming)
 }
 
 // playerWithMedia returns the player when it shows media or is loading it.

@@ -186,6 +186,20 @@ func TestAppStreamsOfferedFileThroughFakeTransport(t *testing.T) {
 	if identity == nil || !strings.HasPrefix(identity.Fingerprint, "file-v1:") {
 		t.Fatalf("viewer did not preserve file identity: %#v", identity)
 	}
+	// Switching players carries the stream over to the new player.
+	waitFor(t, "the stream did not open in the player", func() bool { return playerSource(viewer) == gatewayURL })
+	viewer.mu.RLock()
+	first := viewer.player
+	viewer.mu.RUnlock()
+	if err := viewer.ChangePlayer("vlc", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the stream did not open in the new player", func() bool {
+		viewer.mu.RLock()
+		current := viewer.player
+		viewer.mu.RUnlock()
+		return current != nil && current != first && playerSource(viewer) == gatewayURL
+	})
 	if err := viewer.StopStreaming(); err != nil {
 		t.Fatal(err)
 	}

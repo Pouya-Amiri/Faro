@@ -838,21 +838,23 @@ func (s *Service) showRoomMedia(client *faroclient.Client) (bool, error) {
 		return false, errors.New("not connected")
 	}
 	item, ok := selectedPlaylistItem(client.Snapshot().Playlist)
+	if ok && s.itemSource(item).location != "" {
+		s.applySelectedPlaylist(sessionCtx, client)
+		return true, nil
+	}
+	if gateway := s.activeStreamGateway(); gateway != "" {
+		// A friend's stream under way, of the selection or of a file they
+		// offered.
+		return true, s.openAtRoomClock(client, gateway)
+	}
 	if !ok {
 		if manual == "" {
 			return false, nil
 		}
 		return true, s.openAtRoomClock(client, manual)
 	}
-	if s.itemSource(item).location != "" {
-		s.applySelectedPlaylist(sessionCtx, client)
-		return true, nil
-	}
 	if item.Media == nil {
 		return false, errors.New("locate a playable copy of the selected item")
-	}
-	if gateway := s.streamGateway(item); gateway != "" {
-		return true, s.openAtRoomClock(client, gateway)
 	}
 	s.reconcilePlaylistStreams(sessionCtx, client)
 	s.mu.RLock()
@@ -892,9 +894,10 @@ func (s *Service) openAtRoomClock(client *faroclient.Client, source string) erro
 	if err != nil {
 		return err
 	}
+	streamed := false
 	s.mu.RLock()
 	if stream := s.stream; stream != nil && stream.gateway != nil && source == stream.gateway.URL() {
-		identity.Media = stream.media
+		identity.Media, streamed = stream.media, true
 	}
 	s.mu.RUnlock()
 	queued, queueSource := s.streamedSelection(client, source)
@@ -932,10 +935,15 @@ func (s *Service) openAtRoomClock(client *faroclient.Client, source string) erro
 		return errors.New("selected item changed while opening media")
 	}
 	gen := s.commitSourceLocked(result)
-	if queueSource {
+	switch {
+	case queueSource:
 		s.selectedItem, s.selectedItemIdentity = item.ID, playlistItemIdentity(item)
 		s.manualSource = ""
-	} else {
+	case streamed:
+		// A stream is reopened from the stream itself, while it lasts.
+		s.selectedItem, s.selectedItemIdentity = "", ""
+		s.manualSource = ""
+	default:
 		s.selectedItem, s.selectedItemIdentity = "", ""
 		s.manualSource = source
 	}
