@@ -489,7 +489,6 @@ svg { display: block; flex: 0 0 auto; }
   gap: 12px; padding: 0 10px; 
 }
 .command-bar-left, .command-bar-right { min-width: 0; display: flex; align-items: center; }
-.room-title { overflow: hidden; text-overflow: ellipsis; }
 .dropdown-chevron { color: var(--text-muted); }
 .connection-status::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success);
@@ -801,7 +800,6 @@ html, body {
   display: none;
   pointer-events: auto;
 }
-.window-drag-region > * { display: none; }
 body:not(.room-connected) .window-drag-region { display: block; }
 body[data-platform="mac"] .window-drag-region { right: 0; }
 

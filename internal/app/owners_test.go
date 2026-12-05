@@ -29,7 +29,7 @@ func selfRole(t *testing.T, s *Service) protocol.Role {
 func TestOwnerRejoinsTheirRoomAsOwnerWithAnyInvite(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	server := New(context.Background(), nil)
-	status, err := server.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := server.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestOwnerRejoinsTheirRoomAsOwnerWithAnyInvite(t *testing.T) {
 func TestStaleOwnerCapabilityJoinsAsMember(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	server := New(context.Background(), nil)
-	status, err := server.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := server.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}

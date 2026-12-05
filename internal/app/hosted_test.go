@@ -45,7 +45,7 @@ func newHostService(t *testing.T, state string) *Service {
 func TestHostingARoomAgainKeepsItsInviteOwnerAndQueue(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	state := t.TempDir()
-	request := ServerRequest{Mode: "advanced", ListenAddress: freeAddress(t), PublicHost: "127.0.0.1", Room: "movie", Protected: true}
+	request := ServerRequest{Mode: "advanced", ListenAddress: freeAddress(t), PublicHost: "127.0.0.1", Protected: true}
 	host := newHostService(t, state)
 	status, err := host.StartServer(request)
 	if err != nil {
@@ -110,7 +110,7 @@ func TestHostingARoomAgainKeepsItsInviteOwnerAndQueue(t *testing.T) {
 func TestEndingAHostedRoomForgetsItsInvite(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	state := t.TempDir()
-	request := ServerRequest{Mode: "advanced", ListenAddress: freeAddress(t), PublicHost: "127.0.0.1", Room: "movie", Protected: true}
+	request := ServerRequest{Mode: "advanced", ListenAddress: freeAddress(t), PublicHost: "127.0.0.1", Protected: true}
 	host := newHostService(t, state)
 	status, err := host.StartServer(request)
 	if err != nil {

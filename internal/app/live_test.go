@@ -74,7 +74,7 @@ func liveRoom(t *testing.T, sink EventSink) (*Service, func() *lifecyclePlayer) 
 		mu.Unlock()
 		return mediaPlayer, nil
 	}
-	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", Room: "room"})
+	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,15 +31,11 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 	}
 	request.ListenAddress = strings.TrimSpace(request.ListenAddress)
 	request.PublicHost = strings.TrimSpace(request.PublicHost)
-	request.Room = strings.TrimSpace(request.Room)
 	if request.ListenAddress == "" {
 		request.ListenAddress = ":8999"
 	}
 	if request.PublicHost == "" {
 		request.PublicHost = "localhost"
-	}
-	if request.Room == "" {
-		request.Room = "watch"
 	}
 	s.mu.Lock()
 	if s.localServer != nil || s.serverStarting {
@@ -83,7 +79,7 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 	cfg.Address = listener.Addr().String()
 	cfg.JoinToken = joinToken
 	cfg.InviteHost = request.PublicHost
-	cfg.InviteRoom = request.Room
+	cfg.InviteRoom = hostedRoomID
 	cfg.PrintInvite = true
 	cfg.StreamingDERPMapURL = strings.TrimSpace(request.StreamingDERPMapURL)
 	cfg.StreamingEnabled = !request.DisableStreaming
@@ -99,7 +95,7 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 		return LocalServerStatus{}, err
 	}
 	localURL, err := invite.Format(invite.Invite{
-		Address: net.JoinHostPort(localInviteHost(listener.Addr()), port), Room: request.Room,
+		Address: net.JoinHostPort(localInviteHost(listener.Addr()), port), Room: hostedRoomID,
 		Fingerprint: server.Fingerprint(), JoinToken: joinToken,
 	})
 	if err != nil {
@@ -135,10 +131,10 @@ func (s *Service) StartServer(request ServerRequest) (LocalServerStatus, error) 
 		Running: true, ListenAddress: listener.Addr().String(), ShareInvite: shareInvite,
 		LocalInvite: localURL, Fingerprint: server.Fingerprint(), Resumed: resumed,
 	}
-	current := hosting{key: key, room: request.Room, fingerprint: server.Fingerprint()}
+	current := hosting{key: key, room: hostedRoomID, fingerprint: server.Fingerprint()}
 	if resumed {
 		// The room's owner stays its owner, whoever rejoins first.
-		server.ReserveOwner(request.Room, s.savedOwnerToken(invite.Invite{Fingerprint: server.Fingerprint(), Room: request.Room}))
+		server.ReserveOwner(hostedRoomID, s.savedOwnerToken(invite.Invite{Fingerprint: server.Fingerprint(), Room: hostedRoomID}))
 		current.restore = kept.Queue
 	}
 	s.updateHostedRoom(key, func(room *hostedRoom) {

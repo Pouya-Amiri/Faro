@@ -37,9 +37,7 @@
     <main id="app">
       <!-- Native Window Chrome / Titlebar -->
       <header id="window-titlebar" class="window-titlebar">
-        <div class="window-drag-region" aria-hidden="true">
-          <span id="window-context">Watch together</span>
-        </div>
+        <div class="window-drag-region" aria-hidden="true"></div>
         <div class="window-controls" aria-label="Window controls">
           <button id="window-minimise" class="window-control" type="button" aria-label="Minimise window" title="Minimise">
             <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -176,31 +174,25 @@
                 </select>
                 <small id="host-mode-hint">No account or port forwarding. Keep Faro open while your friends are watching.</small>
               </div>
-              <div class="form-row two-col">
+              <div class="form-row two-col host-advanced hidden">
                 <div class="form-group">
-                  <label for="host-room" class="form-label">Room Name <span class="required">*</span></label>
-                  <input id="host-room" class="form-input" maxlength="128" value="watch" placeholder="e.g. movie-night" required />
-                </div>
-                <div class="form-group host-advanced hidden">
                   <label for="host-public" class="form-label">Public Host / Domain <span class="required">*</span></label>
                   <input id="host-public" class="form-input" value="localhost" placeholder="e.g. watch.example.com" required />
                 </div>
-              </div>
-
-              <div class="form-row two-col host-advanced hidden">
                 <div class="form-group">
                   <label for="host-listen" class="form-label">Listen Address <span class="required">*</span></label>
                   <input id="host-listen" class="form-input" value=":8999" placeholder=":8999" required />
                 </div>
-                <div class="form-group">
-                  <label class="form-label">Access Protection</label>
-                  <label class="checkbox-row connection-checkbox-row" for="host-protected">
-                    <input id="host-protected" class="form-checkbox" type="checkbox" checked />
-                    <span class="checkbox-content">
-                      <strong>Private room</strong>
-                    </span>
-                  </label>
-                </div>
+              </div>
+
+              <div class="form-group host-advanced hidden">
+                <label class="form-label">Access Protection</label>
+                <label class="checkbox-row connection-checkbox-row" for="host-protected">
+                  <input id="host-protected" class="form-checkbox" type="checkbox" checked />
+                  <span class="checkbox-content">
+                    <strong>Private room</strong>
+                  </span>
+                </label>
               </div>
 
               <div class="form-row two-col">
@@ -254,7 +246,7 @@
         <!-- Top App Command Bar -->
         <header class="app-command-bar">
           <div class="command-bar-left">
-            <span id="room-name" class="room-title room-label" title="Room name">room</span>
+            <span class="room-label">Faro</span>
 
             <span class="command-separator" aria-hidden="true"></span>
 
@@ -546,10 +538,6 @@
             <div class="stats-row">
               <span class="stats-label">Server</span>
               <strong id="stats-server-val" class="stats-val">—</strong>
-            </div>
-            <div class="stats-row">
-              <span class="stats-label">Room</span>
-              <strong id="stats-room-val" class="stats-val">—</strong>
             </div>
             <div class="stats-row">
               <span class="stats-label">Player</span>
@@ -963,7 +951,6 @@
                   <div class="session-info-list" aria-label="Connection information">
                     <div><span>Client</span><strong id="info-client-version">Faro</strong></div>
                     <div><span>Player</span><strong id="info-player">—</strong></div>
-                    <div><span>Room</span><strong id="info-room">—</strong></div>
                     <div><span>Connection</span><strong id="info-connection">Disconnected</strong></div>
                     <div><span>Server</span><strong id="info-server">—</strong></div>
                     <div><span>Certificate</span><strong id="info-certificate">Pinned by invite</strong></div>

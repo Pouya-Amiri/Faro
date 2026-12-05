@@ -417,7 +417,7 @@ func startRoomService(t *testing.T) *Service {
 	s := New(context.Background(), nil)
 	s.autoOffer = false
 	s.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
-	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", Room: "room", StreamingDERPMapURL: "https://derp.example.test/map.json"})
+	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", StreamingDERPMapURL: "https://derp.example.test/map.json"})
 	if err != nil {
 		t.Fatal(err)
 	}

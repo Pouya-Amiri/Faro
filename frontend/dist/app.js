@@ -217,7 +217,7 @@ const pauseIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"
 const defaultPreferences = {
   theme: "system", compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
   pauseOnLeave: false, sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
-  playerArgs: "", publicHost: "localhost", listenAddress: ":8999", room: "watch"
+  playerArgs: "", publicHost: "localhost", listenAddress: ":8999"
 };
 let preferences = loadPreferences();
 
@@ -601,7 +601,6 @@ function hydrateConnectForms() {
   }
   $("host-public").value = preferences.publicHost;
   $("host-listen").value = preferences.listenAddress;
-  $("host-room").value = preferences.room;
   void detectInstalledPlayers();
 }
 
@@ -820,8 +819,7 @@ function rememberConnectPreferences(prefix) {
     executable: $(`${prefix}-executable`).dataset.detected ? "" : $(`${prefix}-executable`).value.trim(),
     playerArgs: $(`${prefix}-args`).value.trim(),
     publicHost: $("host-public").value.trim(),
-    listenAddress: $("host-listen").value.trim(),
-    room: $("host-room").value.trim()
+    listenAddress: $("host-listen").value.trim()
   });
 }
 
@@ -951,8 +949,6 @@ function render() {
   document.body.classList.add("room-connected");
   $("connect-view").classList.add("hidden");
   $("room-view").classList.remove("hidden");
-  $("room-name").textContent = snapshot.room.id;
-  $("window-context").textContent = `Room · ${snapshot.room.id}`;
   const me = self(), allowed = canControl();
 
   renderRoomModeButton();
@@ -2335,19 +2331,16 @@ function renderConnectionInfo() {
     : (snapshot ? "Pinned by invite" : "—");
   const playerStr = (snapshot && lastConnectionRequest?.player) || preferences.player || "—";
   renderSettingsPlayer();
-  const roomStr = snapshot?.room?.id ? `#${snapshot.room.id}` : "—";
   const peopleStr = snapshot?.participants ? `${snapshot.participants.length} user${snapshot.participants.length === 1 ? "" : "s"}` : "—";
   const statusStr = capitalize(connectionState);
 
   const values = {
     "info-client-version": `Faro ${appVersion}`,
     "info-player": playerStr,
-    "info-room": roomStr,
     "info-connection": statusStr,
     "info-server": serverStr,
     "info-certificate": certStr,
     "stats-server-val": serverStr,
-    "stats-room-val": roomStr,
     "stats-player-val": playerStr,
     "stats-people-val": peopleStr,
     "stats-cert-val": certStr,
@@ -2693,7 +2686,6 @@ function closeRoomView() {
   $("room-view").classList.add("hidden");
   $("connect-view").classList.remove("hidden");
   document.body.classList.remove("room-connected");
-  $("window-context").textContent = "Watch together";
   setConnection({ state: "disconnected" });
 }
 
@@ -2769,7 +2761,6 @@ $("host-form").onsubmit = async (event) => {
         mode: $("host-mode").value,
         listenAddress: $("host-listen").value.trim(),
         publicHost: $("host-public").value.trim(),
-        room: $("host-room").value.trim(),
         protected: $("host-protected").checked
       });
       startedServer = true;

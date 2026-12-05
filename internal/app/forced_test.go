@@ -17,7 +17,7 @@ import (
 func TestForcedFilePlaysInPlaceOfTheItemForItsChooserOnly(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}

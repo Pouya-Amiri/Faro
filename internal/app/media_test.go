@@ -109,7 +109,7 @@ func TestAppendPlaylistKeepsOtherEditsAndSkipsMissingFiles(t *testing.T) {
 		events = append(events, event)
 		eventsMu.Unlock()
 	})
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "queue"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestAppendPlaylistKeepsOtherEditsAndSkipsMissingFiles(t *testing.T) {
 func TestQueueEditsAreRebasedInsteadOfOverwritingOthers(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host := New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "queue"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}

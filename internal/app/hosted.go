@@ -49,9 +49,9 @@ type hosting struct {
 
 func hostedRoomKey(request ServerRequest, peer bool) string {
 	if peer {
-		return "peer\x00" + request.Room
+		return "peer\x00" + hostedRoomID
 	}
-	return "advanced\x00" + request.Room + "\x00" + request.ListenAddress + "\x00" + request.PublicHost
+	return "advanced\x00" + hostedRoomID + "\x00" + request.ListenAddress + "\x00" + request.PublicHost
 }
 
 // resumableRoom returns what is kept of a room hosted recently.

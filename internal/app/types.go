@@ -147,11 +147,14 @@ type PlaylistInput struct {
 	DurationSeconds float64 `json:"durationSeconds,omitempty"`
 }
 
+// hostedRoomID names the room a Faro hosts. Each hosted server holds one
+// room, so its name is never shown and only addresses it in invites.
+const hostedRoomID = "watch"
+
 type ServerRequest struct {
 	Mode                string `json:"mode,omitempty"`
 	ListenAddress       string `json:"listenAddress"`
 	PublicHost          string `json:"publicHost"`
-	Room                string `json:"room"`
 	Protected           bool   `json:"protected"`
 	DisableStreaming    bool   `json:"disableStreaming,omitempty"`
 	StreamingDERPMapURL string `json:"streamingDerpMapUrl,omitempty"`

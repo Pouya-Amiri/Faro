@@ -75,7 +75,7 @@ func TestEmbeddedServerCreatesLocalAndShareInvites(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
 	status, err := service.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "watch.example.test", Room: "movie", Protected: true,
+		ListenAddress: "127.0.0.1:0", PublicHost: "watch.example.test", Protected: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestEmbeddedServerCreatesLocalAndShareInvites(t *testing.T) {
 	if local.JoinToken == "" || local.JoinToken != shared.JoinToken || local.Fingerprint != shared.Fingerprint {
 		t.Fatalf("local and share invites do not describe one protected server: %#v %#v", local, shared)
 	}
-	if shared.Room != "movie" || !strings.HasPrefix(shared.Address, "watch.example.test:") {
+	if shared.Room != hostedRoomID || !strings.HasPrefix(shared.Address, "watch.example.test:") {
 		t.Fatalf("unexpected share invite: %#v", shared)
 	}
 }
@@ -104,7 +104,7 @@ func TestAppStreamsOfferedFileThroughFakeTransport(t *testing.T) {
 	viewer := New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -197,7 +197,7 @@ func TestStreamInterruptedReconnectRestoresSyncWithoutPublishingDeadGateway(t *t
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -320,7 +320,7 @@ func TestOfferStreamRejectsConnectionWithoutSessionContext(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
 	service.streamFactory = streamtransport.NewFakeNetwork()
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestOfferStreamRejectsConnectionWithoutSessionContext(t *testing.T) {
 func TestLeaveRoomStopsEmbeddedServer(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestLeaveRoomStopsEmbeddedServer(t *testing.T) {
 	if service.ServerStatus().Running {
 		t.Fatal("embedded server remained active after leaving its room")
 	}
-	if _, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "next"}); err != nil {
+	if _, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"}); err != nil {
 		t.Fatalf("hosting again after leaving failed: %v", err)
 	}
 }
@@ -363,7 +363,7 @@ func TestLeaveRoomStopsEmbeddedServer(t *testing.T) {
 func TestSelectedPlaylistItemReloadsWhenIdentityChanges(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestSelectedPlaylistItemReloadsWhenIdentityChanges(t *testing.T) {
 func TestPlayAfterRemovingClosedPlayerSourceOpensSelectedItem(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestPlayAfterRemovingClosedPlayerSourceOpensSelectedItem(t *testing.T) {
 func TestLocalWheelSpinPreservesDismissalUntilWinner(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestOthersStartingPlaybackReopensDismissedPlayer(t *testing.T) {
 func TestDismissedPlayerReopensWhenAnotherParticipantPlaysAnItem(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +629,7 @@ func TestKickedParticipantLeavesAndDoesNotRejoin(t *testing.T) {
 			kicked <- event.Error.Message
 		}
 	})
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +690,7 @@ func TestKickedParticipantDoesNotRejoinWhenBusy(t *testing.T) {
 			kicked <- struct{}{}
 		}
 	})
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,7 +740,7 @@ func TestBannedParticipantCannotRejoinUntilTheBanIsLifted(t *testing.T) {
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.SetIdentity(strings.Repeat("h", 43))
 	viewer.SetIdentity(strings.Repeat("v", 43))
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +785,7 @@ func TestBannedParticipantCannotRejoinUntilTheBanIsLifted(t *testing.T) {
 func TestRemovingSelectedFileStopsPlaybackAndCannotReopenIt(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	s := New(context.Background(), nil)
-	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie"})
+	status, err := s.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -911,7 +911,7 @@ func TestExplicitPlayRequestsAvailableStreamForDismissedViewer(t *testing.T) {
 		}
 	})
 	host.streamFactory, viewer.streamFactory = network, network
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie", StreamingDERPMapURL: "https://derp.example.test/map.json"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", StreamingDERPMapURL: "https://derp.example.test/map.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -992,7 +992,7 @@ func TestPlaylistStreamConnectsAutomaticallyAndStopsWhenRemoved(t *testing.T) {
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -1126,7 +1126,7 @@ func TestRemovedPlaylistOfferIsWithdrawnAfterPlayerWasClosed(t *testing.T) {
 	host := New(context.Background(), nil)
 	host.streamFactory = network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -1205,7 +1205,7 @@ func TestEmbeddedServerWildcardListenAddressUsesLocalhost(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
 	status, err := service.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: ":0", PublicHost: "watch.example.test", Room: "watch", Protected: false,
+		ListenAddress: ":0", PublicHost: "watch.example.test", Protected: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1225,7 +1225,7 @@ func TestEmbeddedServerSpecificAddressUsesActualHost(t *testing.T) {
 	specificIP := firstNonLoopbackIPv4(t)
 	service := New(context.Background(), nil)
 	status, err := service.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: specificIP + ":0", PublicHost: specificIP, Room: "test",
+		ListenAddress: specificIP + ":0", PublicHost: specificIP,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1246,7 +1246,7 @@ func TestEmbeddedServerSelfConnect(t *testing.T) {
 	specificIP := firstNonLoopbackIPv4(t)
 	service := New(context.Background(), nil)
 	status, err := service.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: specificIP + ":0", PublicHost: specificIP, Room: "test",
+		ListenAddress: specificIP + ":0", PublicHost: specificIP,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1275,7 +1275,7 @@ func TestEmbeddedServerSelfConnect(t *testing.T) {
 func TestPlayerStartsLazilyAndClosingItKeepsSessionConnected(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "test"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1331,7 +1331,7 @@ func TestPlayerStartsLazilyAndClosingItKeepsSessionConnected(t *testing.T) {
 func TestIndexingSavedDirectoryStartsPlayerForSelectedRemoteItem(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host := New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "test"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1481,7 +1481,7 @@ func TestPeerHostingInviteIntegration(t *testing.T) {
 	host, guest := New(context.Background(), nil), New(context.Background(), nil)
 	defer host.Shutdown()
 	defer guest.Shutdown()
-	status, err := host.StartServer(ServerRequest{Room: "peer-test"})
+	status, err := host.StartServer(ServerRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1536,7 +1536,7 @@ func TestReconnectInvalidatesFailedConnectionBeforeBackoff(t *testing.T) {
 func TestPausingDuringDriftCorrectionPublishesRoomRate(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "rate"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1595,7 +1595,7 @@ func minimalMP4(timescale, duration uint32) []byte {
 func TestSetPlaylistFillsInDurations(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "durations"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1631,7 +1631,7 @@ func TestSelectedFileIsSharedAutomaticallyWithParticipantsWithoutIt(t *testing.T
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "auto",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -1727,7 +1727,7 @@ func TestViewerSwitchesToAnotherFileAFriendHas(t *testing.T) {
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "switch",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -1849,7 +1849,7 @@ func TestConcurrentStreamRequestsClaimTheOfferOnce(t *testing.T) {
 	counting := &countingFactory{Factory: network}
 	host.streamFactory, viewer.streamFactory = network, counting
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
@@ -1937,7 +1937,7 @@ func openThroughQueue(t *testing.T, service *Service, path string) error {
 func TestReconnectRepublishesCommittedMedia(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie", DisableStreaming: true})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", DisableStreaming: true})
 	if err != nil {
 		t.Fatal(err)
 	}

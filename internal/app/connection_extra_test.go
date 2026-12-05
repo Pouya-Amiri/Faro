@@ -18,7 +18,7 @@ import (
 func TestSeekWithoutPlayerPublishesRoomPosition(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	service := New(context.Background(), nil)
-	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "seek"})
+	status, err := service.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSyncDriftIsReportedWhenItVisiblyChanges(t *testing.T) {
 func TestCancelConnectStopsAHungAttempt(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host := New(context.Background(), nil)
-	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "hung"})
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestStreamViewerUsesItsPlayersDurationWhenTheOfferHasNone(t *testing.T) {
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	host.streamFactory, viewer.streamFactory = network, network
 	status, err := host.StartServer(ServerRequest{Mode: "advanced",
-		ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie",
+		ListenAddress: "127.0.0.1:0", PublicHost: "localhost",
 		StreamingDERPMapURL: "https://derp.example.test/map.json",
 	})
 	if err != nil {
