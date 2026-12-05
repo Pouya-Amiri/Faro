@@ -813,3 +813,28 @@ func TestReservedOwnerKeepsTheRoomWhoeverRejoinsFirst(t *testing.T) {
 		t.Fatal("the reservation applied to another room")
 	}
 }
+
+// A playback change decided on an older revision, such as a deferred Play,
+// is refused once someone else changed playback.
+func TestPlaybackBaseRevisionRejectsStaleChanges(t *testing.T) {
+	h := newHub(1, 2)
+	joined, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Ada", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := joined.room.playback.Revision
+	if err := h.setPlayback(joined.participant, protocol.PlaybackSet{PositionSeconds: 30, Paused: true, Rate: 1, Seek: true, BaseRevision: &base}); err != nil {
+		t.Fatal(err)
+	}
+	var failure *commandError
+	err = h.setPlayback(joined.participant, protocol.PlaybackSet{PositionSeconds: 0, Paused: false, Rate: 1, BaseRevision: &base})
+	if !errors.As(err, &failure) || failure.code != protocol.ErrorPlaybackConflict {
+		t.Fatalf("stale change returned %v, want a playback conflict", err)
+	}
+	if !joined.room.playback.Paused || joined.room.playback.PositionSeconds != 30 {
+		t.Fatalf("stale change applied: %+v", joined.room.playback)
+	}
+	if err := h.setPlayback(joined.participant, protocol.PlaybackSet{PositionSeconds: 30, Paused: false, Rate: 1}); err != nil {
+		t.Fatal(err)
+	}
+}

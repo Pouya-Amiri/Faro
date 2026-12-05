@@ -86,12 +86,13 @@ func (s *Service) LiftBan(banID string) error {
 }
 
 func (s *Service) SetPaused(paused bool) error {
-	return s.setPaused(paused, true)
+	return s.setPaused(paused, true, nil)
 }
 
 // setPaused is SetPaused; deferrable lets a resume wait for the selected
-// item to open, for this player and for friends.
-func (s *Service) setPaused(paused, deferrable bool) error {
+// item to open, for this player and for friends. With base, the change
+// applies only if playback is still at that revision.
+func (s *Service) setPaused(paused, deferrable bool, base *uint64) error {
 	if !paused {
 		s.resumeStreamingIntent()
 		// Play is an explicit wish to watch: a closed player opens again.
@@ -113,7 +114,7 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 			return err
 		}
 		if paused {
-			return publishPaused(client, paused)
+			return publishPausedFrom(client, paused, base)
 		}
 		shown, err := s.showRoomMedia(client)
 		if err != nil {
@@ -127,7 +128,7 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 			// The media is still on its way, such as a friend's stream
 			// starting, or a newer load took over; it takes the room's
 			// state when it opens.
-			return publishPaused(client, paused)
+			return publishPausedFrom(client, paused, base)
 		}
 		client, mediaPlayer = loadedClient, loadedPlayer
 	}
@@ -136,7 +137,7 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 		// the user's intent immediately both records the pause in room activity
 		// and lets the transition apply the newest state once loading finishes,
 		// instead of racing a stale final "resume" command.
-		return publishPaused(client, paused)
+		return publishPausedFrom(client, paused, base)
 	}
 	ctx, cancel := context.WithTimeout(s.root, 3*time.Second)
 	defer cancel()
@@ -150,7 +151,7 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 	if err != nil {
 		return err
 	}
-	return client.SetPlayback(protocol.PlaybackSet{PositionSeconds: state.PositionSeconds, Paused: paused, Rate: publishedRate(client, state.Rate)})
+	return client.SetPlayback(protocol.PlaybackSet{PositionSeconds: state.PositionSeconds, Paused: paused, Rate: publishedRate(client, state.Rate), BaseRevision: base})
 }
 
 var errLiveControl = errors.New("this is a live broadcast: everyone watches from where they joined, so position and speed are not shared; seek in your own player to watch earlier")
@@ -222,17 +223,19 @@ func (s *Service) deferResume() bool {
 
 // takePendingResume reports whether a deferred resume of itemID still
 // stands: nothing about playback changed since Play was pressed.
-func (s *Service) takePendingResume(client *faroclient.Client, itemID string) bool {
+// It returns the playback revision the resume was decided on, for the
+// room to apply it only if playback is still there.
+func (s *Service) takePendingResume(client *faroclient.Client, itemID string) (uint64, bool) {
 	s.mu.Lock()
 	pending := s.pendingResume
 	if pending == nil || pending.itemID != itemID {
 		s.mu.Unlock()
-		return false
+		return 0, false
 	}
 	s.pendingResume = nil
 	s.mu.Unlock()
 	playback := client.Snapshot().Playback
-	return playback.Paused && playback.Revision == pending.revision
+	return pending.revision, playback.Paused && playback.Revision == pending.revision
 }
 
 // startTogetherTimeout bounds how long a deferred Play waits for friends to
@@ -280,10 +283,11 @@ func (s *Service) waitForFriendsToOpen(ctx context.Context, client *faroclient.C
 // player already shows, once friends have it open too.
 func (s *Service) resumeWhenFriendsOpen(ctx context.Context, client *faroclient.Client, itemID, fingerprint string) {
 	s.waitForFriendsToOpen(ctx, client, itemID, fingerprint)
-	if ctx.Err() != nil || !s.takePendingResume(client, itemID) {
+	revision, ok := s.takePendingResume(client, itemID)
+	if ctx.Err() != nil || !ok {
 		return
 	}
-	if err := s.setPaused(false, false); err != nil {
+	if err := s.dropConflict(client, s.setPaused(false, false, &revision)); err != nil {
 		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_sync", Message: err.Error()}})
 	}
 }
@@ -318,11 +322,33 @@ func itemFingerprint(item protocol.PlaylistItem) string {
 
 // publishPaused tells the room to pause or resume at its current position.
 func publishPaused(client *faroclient.Client, paused bool) error {
+	return publishPausedFrom(client, paused, nil)
+}
+
+// publishPausedFrom is publishPaused that applies only if playback is still
+// at revision base, when given.
+func publishPausedFrom(client *faroclient.Client, paused bool, base *uint64) error {
 	snapshot := localClockSnapshot(client)
 	return client.SetPlayback(protocol.PlaybackSet{
 		PositionSeconds: snapshot.Playback.PositionSeconds, Paused: paused,
-		Rate: normalizedRate(snapshot.Playback.Rate),
+		Rate: normalizedRate(snapshot.Playback.Rate), BaseRevision: base,
 	})
+}
+
+// dropConflict passes err on unless it is a playback change refused because
+// someone changed playback first. That change wins: the player follows it.
+func (s *Service) dropConflict(client *faroclient.Client, err error) error {
+	var commandErr *faroclient.CommandError
+	if !errors.As(err, &commandErr) || commandErr.Code != protocol.ErrorPlaybackConflict {
+		return err
+	}
+	s.log("play: playback changed before the deferred Play; it stands")
+	go func() {
+		if err := s.applyRemote(s.root, client.Snapshot().Playback, true); err != nil {
+			s.log("play: following the room: %v", err)
+		}
+	}()
+	return nil
 }
 
 // streamGateway returns where a friend's stream of a queue item plays from,

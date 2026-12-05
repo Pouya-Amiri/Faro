@@ -261,6 +261,11 @@ func (d *Desktop) SetSubstituteTiming(itemID string, timing app.SubstituteTiming
 // Substitutes describes the substitutes in effect, by queue item ID.
 func (d *Desktop) Substitutes() map[string]app.SubstituteInfo { return d.service.Substitutes() }
 
+// PlayPlaylistItem selects a queue item and starts the room on it.
+func (d *Desktop) PlayPlaylistItem(index int, itemID string) error {
+	return d.service.PlayPlaylistItem(index, itemID)
+}
+
 // OpenPlayer opens the player on what the room shows, where it is.
 func (d *Desktop) OpenPlayer() error { return d.service.OpenPlayer() }
 

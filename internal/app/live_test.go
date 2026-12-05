@@ -317,3 +317,38 @@ func TestChangePlayerKeepsTheWorkingPlayerWhenTheNewOneFails(t *testing.T) {
 		t.Fatal("the failed player was kept as the one to start")
 	}
 }
+
+// A Play deferred while its item opened does not start the room once
+// someone else changed playback meanwhile, such as by seeking: their change
+// stands. Play on an item starts that item.
+func TestDeferredPlayYieldsToALaterPlaybackChange(t *testing.T) {
+	s, current := liveRoom(t, nil)
+	playURL(t, s, "https://example.test/video.mp4", current)
+	client, err := s.connected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := client.Snapshot().Playback.Revision
+	if err := s.Seek(30); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dropConflict(client, publishPausedFrom(client, false, &stale)); err != nil {
+		t.Fatalf("a refused deferred Play was reported: %v", err)
+	}
+	if snapshot, _ := s.Snapshot(); !snapshot.Playback.Paused {
+		t.Fatal("a deferred Play started the room after a later change")
+	}
+	if err := s.SetPlaylist([]PlaylistInput{{URL: "https://example.test/one.mp4", Label: "one"}, {URL: "https://example.test/two.mp4", Label: "two"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := s.Snapshot()
+	second := snapshot.Playlist.Items[1].ID
+	if err := s.PlayPlaylistItem(1, second); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "Play did not start the chosen item", func() bool {
+		snapshot, _ := s.Snapshot()
+		item, ok := selectedPlaylistItem(snapshot.Playlist)
+		return ok && item.ID == second && !snapshot.Playback.Paused
+	})
+}

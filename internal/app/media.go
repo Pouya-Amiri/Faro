@@ -432,11 +432,14 @@ func (s *Service) loadSelectedItem(client *faroclient.Client, plan selectedLoad)
 	// just after a wheel spin). Re-read the authoritative state at the last
 	// possible moment and finish atomically with queued local controls.
 	paused, publish := localClockSnapshot(client).Playback.Paused, (func(bool) error)(nil)
-	if s.takePendingResume(client, item.ID) {
+	if revision, ok := s.takePendingResume(client, item.ID); ok {
 		// Play was pressed while the item was opening: the room starts now,
-		// from where it was paused, the beginning of the item.
+		// from where it was paused, the beginning of the item, unless
+		// someone changed playback meanwhile.
 		paused = false
-		publish = func(finalPaused bool) error { return publishPaused(client, finalPaused) }
+		publish = func(finalPaused bool) error {
+			return s.dropConflict(client, publishPausedFrom(client, finalPaused, &revision))
+		}
 	}
 	if _, err := s.finishLoad(load, mediaPlayer, paused, publish); err != nil {
 		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_sync", Message: err.Error()}})
@@ -756,6 +759,27 @@ func (s *Service) SelectPlaylist(index int, itemID string) error {
 	}
 	s.resumeStreamingIntent()
 	return client.SelectPlaylist(protocol.PlaylistSelect{Index: index, ItemID: itemID})
+}
+
+// PlayPlaylistItem selects the queue item with itemID and starts the room on
+// it. The start belongs to that selection: if someone selects another item
+// or changes playback first, their change stands.
+func (s *Service) PlayPlaylistItem(index int, itemID string) error {
+	client, err := s.connected()
+	if err != nil {
+		return err
+	}
+	s.resumeStreamingIntent()
+	if err := client.SelectPlaylist(protocol.PlaylistSelect{Index: index, ItemID: itemID}); err != nil {
+		return err
+	}
+	snapshot := client.Snapshot()
+	item, ok := selectedPlaylistItem(snapshot.Playlist)
+	if !ok || itemID != "" && item.ID != itemID {
+		return nil
+	}
+	revision := snapshot.Playback.Revision
+	return s.dropConflict(client, s.setPaused(false, true, &revision))
 }
 
 func (s *Service) SpinPlaylistWheel() error {

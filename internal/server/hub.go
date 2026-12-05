@@ -337,6 +337,10 @@ func (h *hub) setPlayback(p *participant, request protocol.PlaybackSet) error {
 		h.mu.Unlock()
 		return invalid("forbidden", "this participant cannot control playback")
 	}
+	if request.BaseRevision != nil && *request.BaseRevision != r.playback.Revision {
+		h.mu.Unlock()
+		return invalid(protocol.ErrorPlaybackConflict, "playback changed meanwhile")
+	}
 	previous := r.playback
 	now := time.Now()
 	if request.Seek && request.SponsorBlock {

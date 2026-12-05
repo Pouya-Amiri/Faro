@@ -361,6 +361,11 @@ type PlaybackSet struct {
 	Rate            float64 `json:"rate"`
 	Seek            bool    `json:"seek,omitempty"`
 	SponsorBlock    bool    `json:"sponsorBlock,omitempty"`
+	// BaseRevision, when set, is the playback revision the change was
+	// decided on, such as a Play deferred while the item opened. The server
+	// rejects the change with ErrorPlaybackConflict if playback changed
+	// since. Servers that predate it apply the change regardless.
+	BaseRevision *uint64 `json:"baseRevision,omitempty"`
 }
 
 const TypeMediaAvailabilitySet MessageType = "media.availability.set"
@@ -390,9 +395,11 @@ type PlaylistSelect struct {
 	ItemID string `json:"itemId,omitempty"`
 }
 
-// Error codes for playlist commands based on a queue that has since changed.
+// Error codes for commands based on a queue or playback that has since
+// changed.
 const (
 	ErrorPlaylistConflict     = "playlist_conflict"
+	ErrorPlaybackConflict     = "playback_conflict"
 	ErrorPlaylistItemNotFound = "playlist_item_not_found"
 )
 

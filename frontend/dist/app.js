@@ -2118,10 +2118,9 @@ async function playPlaylist(index) {
     // details are not needed to play it, so they are not waited for.
     if (isYouTubeURL(item.url)) await invoke("SetYouTubeQuality", item.url, savedYouTubeQuality(item.url));
     if (!current()) return;
-    // The ID picks the right item even if the queue moved meanwhile.
-    await invoke("SelectPlaylist", index, item.id);
-    if (!current()) return;
-    await invoke("SetPaused", false);
+    // The ID picks the right item even if the queue moved meanwhile, and the
+    // room starts only on that selection.
+    await invoke("PlayPlaylistItem", index, item.id);
   } catch (error) { if (current()) showError(error); }
 }
 
