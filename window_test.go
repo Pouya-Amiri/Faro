@@ -162,3 +162,21 @@ func TestCloseChoiceIsRememberedOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("the preference did not record the choice: %+v", settings)
 	}
 }
+
+func TestLaunchInviteFindsAClickedOrGivenInvite(t *testing.T) {
+	link := "faro://watch.example.test:9000/watch?fingerprint=abc&token=secret"
+	for _, args := range [][]string{{link}, {"--join", link}, {"--join=" + link}, {"movie.mkv", link}} {
+		if got := launchInvite(args); got != link {
+			t.Fatalf("launchInvite(%q) = %q", args, got)
+		}
+	}
+	for _, args := range [][]string{{}, {"https://example.test/a.mkv"}, {"faro://no-room"}, {"--join"}} {
+		if got := launchInvite(args); got != "" {
+			t.Fatalf("launchInvite(%q) = %q, want none", args, got)
+		}
+	}
+	directory := t.TempDir()
+	if got := launchPaths([]string{"--join", directory}, ""); len(got) != 0 {
+		t.Fatalf("the value of --join was taken for a file: %q", got)
+	}
+}

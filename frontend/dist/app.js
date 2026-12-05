@@ -2621,6 +2621,39 @@ function addPendingLaunchPaths() {
   void addMediaPaths(paths);
 }
 
+// Faro was opened with a room invite, such as a clicked faro:// link. Joining
+// tells that server your name and address, so it is always confirmed.
+async function collectLaunchInvite() {
+  if (!hasBackend) return;
+  let invite = "";
+  try { invite = await invoke("TakeLaunchInvite"); } catch (_) { return; }
+  if (invite) await openInvite(invite);
+}
+
+async function openInvite(invite) {
+  let server = "";
+  try { server = new URL(invite).host; } catch (_) {}
+  if (snapshot) {
+    const switching = await askConfirmation("Join another room?",
+      `Faro was opened with an invite to a room${server ? ` on ${server}` : ""}. Leave this room to join it?`,
+      "Leave and Join", { danger: false });
+    if (!switching || !(await confirmLeaveRoom())) return;
+    await leaveRoom();
+  }
+  switchConnectMode("join");
+  $("join-invite").value = invite;
+  const name = $("join-name").value.trim();
+  if (!name) {
+    $("join-name").focus();
+    showToast("Choose a nickname, then join the room");
+    return;
+  }
+  const join = await askConfirmation("Join this room?",
+    `Faro was opened with an invite to a room${server ? ` on ${server}` : ""}. Join it as "${name}"?`,
+    "Join", { danger: false });
+  if (join) $("join-form").requestSubmit();
+}
+
 async function chooseFiles(button) {
   const task = async () => { await addMediaPaths(await invoke("ChooseMediaFiles")); };
   try {
@@ -4452,7 +4485,9 @@ if (wails?.Events) {
     windowChrome = { ...windowChrome, ...event.data };
     applyWindowChrome();
   });
-  wails.Events.On("faro:open-files", () => { void collectLaunchPaths(); });
+  wails.Events.On("faro:open-files", () => { void collectLaunchPaths();
+void collectLaunchInvite(); });
+  wails.Events.On("faro:open-invite", () => { void collectLaunchInvite(); });
   // The backend asks the page to finish a quit that leaves a room; ask is
   // false once the user has turned the question off.
   // The first time the window is closed, ask whether Faro keeps running in

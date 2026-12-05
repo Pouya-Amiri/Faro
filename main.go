@@ -33,6 +33,7 @@ func main() {
 		SingleInstance: singleInstance(func(data application.SecondInstanceData) {
 			if desktop != nil && len(data.Args) > 1 {
 				desktop.queueLaunchPaths(launchPaths(data.Args[1:], data.WorkingDir))
+				desktop.queueLaunchInvite(launchInvite(data.Args[1:]))
 			}
 			if tray != nil {
 				tray.showWindow()
@@ -54,6 +55,7 @@ func main() {
 	background := loadWindowBackground()
 	desktop = NewDesktop(wailsApp, background)
 	desktop.launchPaths = launchPaths(os.Args[1:], workingDirectory())
+	desktop.launchInvite = launchInvite(os.Args[1:])
 	wailsApp.RegisterService(application.NewService(desktop))
 
 	mainWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -119,6 +121,13 @@ func main() {
 	if runtime.GOOS == "darwin" {
 		wailsApp.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
 			desktop.queueLaunchPaths(launchPaths([]string{event.Context().Filename()}, ""))
+			if tray != nil {
+				tray.showWindow()
+			}
+		})
+		// A clicked faro:// invite arrives the same way.
+		wailsApp.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+			desktop.queueLaunchInvite(launchInvite([]string{event.Context().URL()}))
 			if tray != nil {
 				tray.showWindow()
 			}

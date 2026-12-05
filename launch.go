@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/Pouya-Amiri/Faro/internal/invite"
 )
 
 // launchPaths picks the media files and folders out of a command line, as a
@@ -14,9 +16,13 @@ import (
 // directory. Options and anything that does not exist are ignored.
 func launchPaths(args []string, directory string) []string {
 	paths := []string{}
-	for _, arg := range args {
-		arg = strings.TrimSpace(arg)
+	for index := 0; index < len(args); index++ {
+		arg := strings.TrimSpace(args[index])
 		if arg == "" || strings.HasPrefix(arg, "-") {
+			if arg == "--join" {
+				// Its value is an invite, not a file.
+				index++
+			}
 			continue
 		}
 		path := arg
@@ -71,6 +77,53 @@ func (d *Desktop) TakeLaunchPaths() []string {
 		return []string{}
 	}
 	return paths
+}
+
+// launchInvite picks a room invite out of a command line: a faro:// link,
+// as the system passes one that was clicked (see faro.desktop), or one given
+// with --join. It returns "" when there is none.
+func launchInvite(args []string) string {
+	for index := 0; index < len(args); index++ {
+		arg := strings.TrimSpace(args[index])
+		if value, ok := strings.CutPrefix(arg, "--join="); ok {
+			arg = value
+		} else if arg == "--join" && index+1 < len(args) {
+			index++
+			arg = strings.TrimSpace(args[index])
+		}
+		if !strings.HasPrefix(strings.ToLower(arg), "faro://") {
+			continue
+		}
+		if _, err := invite.Parse(arg); err == nil {
+			return arg
+		}
+	}
+	return ""
+}
+
+// queueLaunchInvite keeps an invite Faro was opened with until the page
+// collects it with TakeLaunchInvite, and tells a page that is already
+// running to do so.
+func (d *Desktop) queueLaunchInvite(value string) {
+	if value == "" {
+		return
+	}
+	d.launchMu.Lock()
+	d.launchInvite = value
+	d.launchMu.Unlock()
+	if d.app != nil {
+		d.app.Event.Emit("faro:open-invite", nil)
+	}
+}
+
+// TakeLaunchInvite returns and forgets the invite Faro was opened with, or
+// "" when there is none.
+func (d *Desktop) TakeLaunchInvite() string {
+	d.launchMu.Lock()
+	defer d.launchMu.Unlock()
+	value := d.launchInvite
+	d.launchInvite = ""
+	return value
 }
 
 func workingDirectory() string {

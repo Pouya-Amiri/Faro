@@ -54,6 +54,8 @@ ad-hoc signed so its bundle integrity can be checked locally.
 2. Open Faro and choose **Host room → Easy · peer to peer**.
 3. Copy the room invite and send it to the people you want to join.
 4. Your friends paste the invite into **Join room** and select their player.
+   Where Faro is installed, opening a `faro://` invite link, or starting Faro
+   with `--join <invite>`, opens Faro and offers to join the room.
 
 Easy hosting needs no account or port forwarding. The host must keep Faro open
 for the duration of the room. Treat invite links as private: anyone who has a

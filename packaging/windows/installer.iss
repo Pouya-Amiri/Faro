@@ -25,6 +25,7 @@ ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\Faro.exe
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 
@@ -44,6 +45,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\..\build\bin\Faro.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+; faro:// invite links open Faro, which offers to join the room.
+Root: HKA; Subkey: "Software\Classes\faro"; ValueType: string; ValueName: ""; ValueData: "URL:Faro room invite"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\faro"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\faro\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Faro.exe"",0"
+Root: HKA; Subkey: "Software\Classes\faro\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Faro.exe"" ""%1"""
 
 [Icons]
 Name: "{group}\Faro"; Filename: "{app}\Faro.exe"

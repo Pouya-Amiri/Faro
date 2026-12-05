@@ -31,6 +31,9 @@ type Desktop struct {
 	tray        *trayController
 	launchMu    sync.Mutex
 	launchPaths []string
+	// launchInvite is a room invite Faro was opened with, until the page
+	// takes it.
+	launchInvite string
 
 	updates           *updater.Manager
 	pauseBeforeUpdate atomic.Bool

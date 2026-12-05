@@ -18,6 +18,17 @@
 				</array>
 			</dict>
 		</array>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleURLName</key>
+				<string>Faro room invite</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>faro</string>
+				</array>
+			</dict>
+		</array>
 		<key>CFBundleExecutable</key>
 		<string>Faro</string>
 		<key>CFBundleGetInfoString</key>
