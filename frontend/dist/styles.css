@@ -1007,6 +1007,8 @@ body[data-platform="mac"] .window-drag-region { right: 0; }
 }
 .deck-header { grid-column: 1; min-width: 0; padding: 0 24px 0 0; }
 .deck-header .media-info-block { flex: 1 1 auto; }
+.open-player-btn { flex: none; gap: 6px; }
+.open-player-btn .icon { width: 15px; height: 15px; }
 .media-info-block { gap: 4px; }
 .media-title-heading { font-size: var(--fs-lg); font-weight: 600; }
 .badge { font-size: var(--fs-sm); }
@@ -1071,6 +1073,13 @@ body[data-platform="mac"] .window-drag-region { right: 0; }
 .compact-modal { width: min(430px, calc(100vw - 44px)); }
 .compact-modal-shell { width: 100%; }
 .compact-modal .modal-footer { justify-content: flex-end; }
+.substitute-body { display: flex; flex-direction: column; gap: 18px; padding: 18px; }
+.substitute-offset { display: flex; align-items: center; gap: 6px; }
+.substitute-offset .btn { flex: none; min-width: 48px; font-variant-numeric: tabular-nums; }
+.substitute-offset-field { position: relative; flex: 1; min-width: 0; }
+.substitute-offset-field .form-input { width: 100%; padding-right: 26px; text-align: right; font-variant-numeric: tabular-nums; }
+.substitute-offset-field span { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
+.substitute-modal .modal-footer { justify-content: space-between; }
 .confirm-remember { margin-right: auto; display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--fs-md); }
 .confirm-remember .form-checkbox { width: 17px; height: 17px; flex-basis: 17px; }
 

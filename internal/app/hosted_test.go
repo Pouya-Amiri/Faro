@@ -98,7 +98,8 @@ func TestHostingARoomAgainKeepsItsInviteOwnerAndQueue(t *testing.T) {
 	})
 	waitLong(t, "the guest did not rejoin on their own", func() bool {
 		snapshot, err := again.Snapshot()
-		return err == nil && len(snapshot.Participants) == 2
+		_, guestErr := guest.Snapshot()
+		return err == nil && guestErr == nil && len(snapshot.Participants) == 2
 	})
 	if role := selfRole(t, guest); role == protocol.RoleOwner {
 		t.Fatal("the guest became owner")

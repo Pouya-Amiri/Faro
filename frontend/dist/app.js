@@ -13,7 +13,9 @@ let availability = {};
 // ("running", "waiting", "done" or "failed"), progress and error.
 let precache = {};
 // Files chosen for queue items although they are other files, by item ID.
-let forcedFiles = {};
+let substitutes = {};
+// playerOpen tells whether this participant's media player is open.
+let playerOpen = false;
 let hosted = { running: false };
 let lastConnectionRequest = null;
 let connectionState = "disconnected";
@@ -749,7 +751,7 @@ function renderSettingsPlayer() {
   if (button.dataset.busy !== "true") button.querySelector("span").textContent = inRoom ? "Switch Player" : "Save";
   button.disabled = !changed;
   $("settings-player-hint").textContent = inRoom
-    ? "Switching closes your player and opens the current video in the new one, where the room is."
+    ? "The new player opens the current video where the room is, then replaces your current one."
     : "Used the next time you join or host a room.";
 }
 
@@ -854,11 +856,12 @@ async function refreshAvailability() {
   if (!snapshot || !hasBackend) return;
   const epoch = roomEpoch;
   try {
-    const [result, forced] = await Promise.all([invoke("PlaylistAvailability"), invoke("ForcedPlaylistFiles").catch(() => ({}))]);
+    const [result, chosen] = await Promise.all([invoke("PlaylistAvailability"), invoke("Substitutes").catch(() => ({}))]);
     // A reply for a room that was left meanwhile describes the wrong queue.
     if (epoch !== roomEpoch) return;
     availability = result;
-    forcedFiles = forced || {};
+    substitutes = chosen || {};
+    if (substituteDialogItem && !substitutes[substituteDialogItem]) $("substitute-dialog").close();
     renderPlaylist();
   } catch (_) {}
   await refreshPrecache();
@@ -952,6 +955,7 @@ function render() {
   const me = self(), allowed = canControl();
 
   renderRoomModeButton();
+  renderOpenPlayer();
 
   const media = me?.media || snapshot.participants.find((person) => person.media)?.media;
   // Position and speed are not shared in a live broadcast; only play/pause.
@@ -1844,7 +1848,7 @@ function renderPlaylist() {
   if (draggedPlaylistIndex >= 0) return;
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
-    snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, forcedFiles,
+    snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
     youtubePlaying, youtubeMaxHeight(), precache,
     snapshot.participants.map((person) => [person.id, person.availableMedia])
   ]);
@@ -1881,9 +1885,11 @@ function renderPlaylist() {
     const status = document.createElement("span");
     status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
     status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file" : fromFriend ? "Streams from a friend" : "Choose a local copy";
-    if (forcedFiles[item.id]) {
-      status.textContent = `Your own file · ${forcedFiles[item.id]}`;
-      status.title = "Plays from a different file than the queue's, kept in sync by position. Only you play it; it is never shared.";
+    const substitute = substitutes[item.id];
+    if (substitute) {
+      const timing = substituteTimingLabel(substitute.timing);
+      status.textContent = `Your own file · ${substitute.name}${timing ? ` · ${timing}` : ""}`;
+      status.title = "Plays in place of the queue's file, kept in sync with the room. Only you play it; it is never shared.";
     }
     const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
     if (playingQuality) status.textContent = `Online video · ${playingQuality}`;
@@ -2255,37 +2261,129 @@ async function locateItem(id) {
     showToast("Matching file located");
   } catch (error) {
     // Another release of the same video can still be watched in sync.
-    if (path && /does not match/i.test(errorText(error))) await forceItemFile(id, path);
+    if (path && /does not match/i.test(errorText(error))) await useSubstitute(id, path);
     else showError(error);
   }
 }
 
-// Plays a file that is not the queue item's own for it, after saying what
-// that means. Without a path, one is chosen first.
-async function forceItemFile(id, path = "") {
+// A substitute plays a file that is not the queue item's own for it, such
+// as another release of the same film. Without a path, one is chosen first.
+// The sync dialog then opens, since another release often needs its
+// timeline lined up.
+async function useSubstitute(id, path = "") {
   const item = snapshot?.playlist?.items?.find((entry) => entry.id === id);
   if (!item) return;
-  const go = await askConfirmation(path ? "This is a different file" : "Play from another file?",
-    `${path ? `"${basename(path)}" is not the same file as "${item.label}" in the queue. ` : ""}`
-    + "Faro can still play it in its place and keep it in sync by time position. That works when both files have the same cut, "
-    + "such as two encodes of the same release; with another cut, an extra intro, or a different frame rate, it will drift or be offset. "
-    + "Only you play this file: it is never shared with the room.",
-    "Use This File", { danger: false });
-  if (!go) return;
+  if (path) {
+    const go = await askConfirmation("This is a different file",
+      `"${basename(path)}" is not the same file as "${item.label}" in the queue. You can still play it in its place, `
+      + "kept in sync with the room. If its timeline differs, such as a longer intro or another frame rate, you can line it up next. "
+      + "Only you play this file: it is never shared with the room.",
+      "Use This File", { danger: false });
+    if (!go) return;
+  }
   try {
     if (!path) path = await invoke("ChooseMediaFile");
     if (!path) return;
-    await invoke("ForcePlaylistItemFile", id, path);
+    await invoke("SetSubstitute", id, path);
     await refreshAvailability();
-    showToast(`Playing "${basename(path)}" in place of "${item.label}"`);
+  } catch (error) { showError(error); return; }
+  if (substitutes[id]) openSubstituteDialog(id);
+}
+
+async function removeSubstitute(id) {
+  try {
+    await invoke("RemoveSubstitute", id);
+    await refreshAvailability();
   } catch (error) { showError(error); }
 }
 
-async function stopForcingItemFile(id) {
+// substituteTimingLabel summarizes a substitute's timing for the queue.
+function substituteTimingLabel(timing) {
+  const parts = [];
+  const offset = Number(timing?.offsetSeconds) || 0;
+  if (Math.abs(offset) >= 0.05) parts.push(`${offset > 0 ? "+" : "−"}${Math.abs(offset).toFixed(1)} s`);
+  const speed = Number(timing?.speed) || 1;
+  if (Math.abs(speed - 1) > 0.0001) parts.push(`${(speed * 100).toFixed(1)}% speed`);
+  return parts.join(", ");
+}
+
+let substituteDialogItem = "";
+let substituteTimingTimer = 0;
+
+function openSubstituteDialog(id) {
+  const item = snapshot?.playlist?.items?.find((entry) => entry.id === id);
+  const substitute = substitutes[id];
+  if (!item || !substitute) return;
+  substituteDialogItem = id;
+  $("substitute-item").textContent = `In place of "${item.label}"`;
+  $("substitute-file").value = substitute.name;
+  $("substitute-offset").value = (Number(substitute.timing?.offsetSeconds) || 0).toFixed(1);
+  const speed = Number(substitute.timing?.speed) || 1;
+  const select = $("substitute-speed");
+  // The closest preset; the dialog only ever sets presets.
+  let closest = select.options[0];
+  for (const option of select.options) if (Math.abs(Number(option.value) - speed) < Math.abs(Number(closest.value) - speed)) closest = option;
+  select.value = closest.value;
+  select._syncCustomSelect?.();
+  const dialog = $("substitute-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+// The timing applies as it is edited, so its effect shows in the player.
+function scheduleSubstituteTiming(delay = 250) {
+  clearTimeout(substituteTimingTimer);
+  substituteTimingTimer = setTimeout(applySubstituteTiming, delay);
+}
+
+async function applySubstituteTiming() {
+  clearTimeout(substituteTimingTimer);
+  const id = substituteDialogItem;
+  if (!id || !substitutes[id]) return;
+  const offset = Math.max(-21600, Math.min(21600, Number($("substitute-offset").value) || 0));
+  const speed = Number($("substitute-speed").value) || 1;
+  const timing = { offsetSeconds: Math.round(offset * 1000) / 1000, speed };
+  const current = substitutes[id].timing || {};
+  if (timing.offsetSeconds === (Number(current.offsetSeconds) || 0) && speed === (Number(current.speed) || 1)) return;
   try {
-    await invoke("StopForcingPlaylistItemFile", id);
-    await refreshAvailability();
+    await invoke("SetSubstituteTiming", id, timing);
+    substitutes[id] = { ...substitutes[id], timing };
+    playlistRenderKey = "";
+    renderPlaylist();
   } catch (error) { showError(error); }
+}
+
+function bindSubstituteDialog() {
+  const offset = $("substitute-offset");
+  document.querySelectorAll("#substitute-dialog [data-nudge]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const value = (Number(offset.value) || 0) + Number(button.dataset.nudge);
+      offset.value = (Math.round(value * 10) / 10).toFixed(1);
+      scheduleSubstituteTiming();
+    });
+  });
+  offset.addEventListener("input", () => scheduleSubstituteTiming(600));
+  offset.addEventListener("change", () => applySubstituteTiming());
+  $("substitute-speed").addEventListener("change", () => applySubstituteTiming());
+  $("substitute-change").addEventListener("click", async () => {
+    const id = substituteDialogItem;
+    try {
+      const path = await invoke("ChooseMediaFile");
+      if (!path) return;
+      await invoke("SetSubstitute", id, path);
+      await refreshAvailability();
+      if (substitutes[id]) openSubstituteDialog(id);
+      else $("substitute-dialog").close();
+    } catch (error) { showError(error); }
+  });
+  $("substitute-remove").addEventListener("click", async () => {
+    const id = substituteDialogItem;
+    $("substitute-dialog").close();
+    await removeSubstitute(id);
+  });
+  $("substitute-dialog").addEventListener("close", () => {
+    applySubstituteTiming();
+    substituteDialogItem = "";
+  });
 }
 
 function shuffled(items) {
@@ -2659,9 +2757,26 @@ async function leaveRoomAfterKick(message) {
   showError(message || "You were removed from the room");
 }
 
+// The player opens on its own for what the room plays; once closed, this
+// opens it again where the room is, which needs no control of the room.
+function renderOpenPlayer() {
+  const button = $("open-player");
+  const playing = snapshot && (snapshot.playlist.selected >= 0 || snapshot.participants.some((person) => person.media));
+  button.classList.toggle("hidden", !hasBackend || playerOpen || !playing);
+}
+
+async function openPlayer() {
+  const button = $("open-player");
+  button.disabled = true;
+  try { await invoke("OpenPlayer"); }
+  catch (error) { showError(error); }
+  finally { button.disabled = false; }
+}
+
 function closeRoomView() {
   roomEpoch++;
   roomOpen = false;
+  playerOpen = false;
   playGeneration++;
   hosted = { running: false };
   snapshot = null; timeline = []; playlistHistory = [];
@@ -3950,8 +4065,10 @@ document.addEventListener("contextmenu", (event) => {
     else if (cache?.state === "done") controls.push(menuButton("Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
     else if (canPrecache(item)) controls.push(menuButton("Precache", () => { closePopovers(); startPrecache(item); }));
     if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
-    if (!item.url && item.media && forcedFiles[item.id]) controls.push(menuButton(`Stop using "${forcedFiles[item.id]}"`, () => { closePopovers(); stopForcingItemFile(item.id); }));
-    else if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Play from a different file…", () => { closePopovers(); forceItemFile(item.id); }));
+    if (!item.url && item.media && substitutes[item.id]) controls.push(
+      menuButton("Sync your file…", () => { closePopovers(); openSubstituteDialog(item.id); }),
+      menuButton(`Stop using "${substitutes[item.id].name}"`, () => { closePopovers(); removeSubstitute(item.id); }));
+    else if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Play from a different file…", () => { closePopovers(); useSubstitute(item.id); }));
     const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
     if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(menuButton("Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
     else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(menuButton("Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));
@@ -4225,6 +4342,10 @@ function receive(event) {
     if (snapshot) renderSyncBadge();
   }
   if (event.youtube) applyYouTubePlaying(event.youtube);
+  if (event.player) {
+    playerOpen = Boolean(event.player.open);
+    renderOpenPlayer();
+  }
   if (event.precache) refreshPrecache();
   if (event.wheel) showWheel(event.wheel, event.serverNowUnixMs);
   if (event.streamChat) receiveStreamChat(event.streamChat);
@@ -4336,6 +4457,8 @@ $("version").textContent = appVersion;
 applyWindowChrome();
 hydrateConnectForms();
 enhanceAllSelects();
+bindSubstituteDialog();
+$("open-player").addEventListener("click", openPlayer);
 applyPreferences();
 renderMediaDirectories();
 renderConnectionInfo();

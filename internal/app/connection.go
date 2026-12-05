@@ -112,6 +112,9 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	s.selectedItem, s.selectedItemIdentity = "", ""
 	s.currentSource = ""
 	s.manualSource = ""
+	// Substitutes belong to the queue items of one room session.
+	s.substitutes = make(map[string]substitute)
+	s.timeline, s.substituting = timeline{}, false
 	s.sponsorSegments = nil
 	s.lastSponsorEnd = 0
 	s.openingMedia = false
@@ -292,7 +295,7 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 	if mediaPlayer != nil {
 		// The user's own change wins: it is published once the player's
 		// next event delivers it, and the room is followed again after.
-		if state, err := mediaPlayer.State(applyCtx); err == nil && s.unobservedLocalChange(state) {
+		if state, err := s.tracked(mediaPlayer).State(applyCtx); err == nil && s.unobservedLocalChange(state) {
 			return nil
 		}
 	}
@@ -434,7 +437,7 @@ func (s *Service) reconnect(ctx context.Context, failed *faroclient.Client) {
 		s.client = client
 		mediaPlayer := s.player
 		if mediaPlayer != nil {
-			s.sync = syncer.New(&trackedPlayer{Player: mediaPlayer, service: s}, client, client.ServerNow)
+			s.sync = syncer.New(s.tracked(mediaPlayer), client, client.ServerNow)
 		} else {
 			s.sync = nil
 		}
@@ -503,7 +506,7 @@ const (
 	playerStartExplicit
 )
 
-var errPlayerDismissed = errors.New("player was closed; press Play to open it again")
+var errPlayerDismissed = errors.New("player was closed; Open player brings it back")
 
 func (s *Service) applyWheelPlaybackIntent(wheel protocol.PlaylistWheel) {
 	s.mu.Lock()
@@ -576,6 +579,7 @@ func (s *Service) ensurePlayer(intent playerStartIntent) (*faroclient.Client, pl
 			oldCancel()
 		}
 		_ = mediaPlayer.Close()
+		s.sink(Event{Kind: "player", Player: &PlayerStatus{}})
 		if intent == playerStartAutomatic {
 			return nil, nil, errPlayerDismissed
 		}
@@ -583,57 +587,93 @@ func (s *Service) ensurePlayer(intent playerStartIntent) (*faroclient.Client, pl
 	s.mu.Lock()
 	s.playerDismissed = false
 	s.mu.Unlock()
+	started, err := s.startPlayerFor(client, sessionCtx, request, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, started, nil
+}
+
+// startPlayerFor starts a player for request and makes it the player of
+// the session, in place of replaced, which the caller then closes. The
+// caller holds playerLifecycleMu.
+func (s *Service) startPlayerFor(client *faroclient.Client, sessionCtx context.Context, request ConnectionRequest, replaced player.Player) (player.Player, error) {
 	playerCtx, playerCancel := context.WithCancel(sessionCtx)
 	started, err := s.startPlayer(playerCtx, request)
 	if err != nil {
 		playerCancel()
-		return nil, nil, err
+		return nil, err
 	}
 	s.mu.Lock()
-	if s.client != client || s.sessionCtx != sessionCtx {
+	if s.client != client || s.sessionCtx != sessionCtx || s.player != replaced {
 		s.mu.Unlock()
 		playerCancel()
 		_ = started.Close()
-		return nil, nil, errors.New("connection changed while starting player")
+		return nil, errors.New("connection changed while starting player")
+	}
+	if replaced != nil {
+		// What the old player showed is gone with it.
+		s.cancelLoadLocked()
+		s.invalidateMediaLocked()
 	}
 	s.player, s.playerCancel = started, playerCancel
 	s.playerContext = playerCtx
 	s.playerDismissed = false
-	s.sync = syncer.New(&trackedPlayer{Player: started, service: s}, client, client.ServerNow)
+	s.request = request
+	s.sync = syncer.New(s.tracked(started), client, client.ServerNow)
 	s.lastPlayer = player.State{}
 	s.lastRemoteRevision = 0
 	s.expectedPause, s.expectedSeek, s.expectedRate = nil, nil, nil
 	s.mu.Unlock()
 	go s.consumePlayer(playerCtx, started)
 	go s.showPlayerQueue(client.Snapshot().Playlist)
-	return client, started, nil
+	s.sink(Event{Kind: "player", Player: &PlayerStatus{Open: true}})
+	return started, nil
 }
 
 // ChangePlayer switches the media player this participant uses in the room.
-// A player that is open closes, and the queue's selected item opens in the
-// new one where the room is; the room's playback is not touched. Outside a
-// room there is nothing to switch: the next room starts with the request's
-// player.
+// A player that is open is replaced only once the new one has started, so a
+// player that fails to start leaves the working one alone and the error is
+// returned. What the room shows then opens in the new player where the room
+// is; the room's playback is not touched. Outside a room there is nothing
+// to switch: the next room starts with the request's player.
 func (s *Service) ChangePlayer(name, executable string, args []string) error {
 	if err := validatePlayer(name); err != nil {
 		return err
 	}
+	s.playerLifecycleMu.Lock()
 	s.mu.Lock()
 	if s.sessionCtx == nil {
 		s.mu.Unlock()
+		s.playerLifecycleMu.Unlock()
 		return nil
 	}
-	s.request.Player, s.request.Executable = name, strings.TrimSpace(executable)
-	s.request.PlayerArgs = append([]string(nil), args...)
-	current, client, sessionCtx := s.player, s.client, s.sessionCtx
-	s.mu.Unlock()
-	s.log("player: switching to %s", name)
+	request := s.request
+	request.Player, request.Executable = name, strings.TrimSpace(executable)
+	request.PlayerArgs = append([]string(nil), args...)
+	current, client, sessionCtx, oldCancel := s.player, s.client, s.sessionCtx, s.playerCancel
 	if current == nil {
 		// Nothing is open: the new player starts when something plays.
+		s.request = request
+		s.mu.Unlock()
+		s.playerLifecycleMu.Unlock()
 		return nil
 	}
-	s.releasePlayer(current, "", false)
-	go s.startSelectedPlaylist(sessionCtx, client)
+	s.mu.Unlock()
+	s.log("player: switching to %s", name)
+	_, err := s.startPlayerFor(client, sessionCtx, request, current)
+	s.playerLifecycleMu.Unlock()
+	if err != nil {
+		s.log("player: %s did not start: %v", name, err)
+		return err
+	}
+	if oldCancel != nil {
+		oldCancel()
+	}
+	_ = current.Close()
+	if _, err := s.showRoomMedia(client); err != nil {
+		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "open_media", Message: err.Error()}})
+	}
 	return nil
 }
 
@@ -685,9 +725,17 @@ func (s *Service) releasePlayer(target player.Player, message string, closedByUs
 		}
 		_ = s.publishMedia(client, gen, nil)
 	}
+	s.sink(Event{Kind: "player", Player: &PlayerStatus{}})
 	if message != "" {
 		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_closed", Message: message}})
 	}
+}
+
+// PlayerOpen reports whether a player is open in the room.
+func (s *Service) PlayerOpen() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.player != nil
 }
 
 func (s *Service) leaveAfterKick(client *faroclient.Client) {

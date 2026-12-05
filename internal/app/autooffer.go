@@ -64,7 +64,7 @@ func (s *Service) planAutoOffer(client *faroclient.Client) (autoOfferPlan, bool)
 			return autoOfferPlan{}, false
 		}
 	}
-	path := s.sharableSource(fingerprint)
+	path := s.localSource(fingerprint)
 	if path == "" {
 		return autoOfferPlan{}, false
 	}

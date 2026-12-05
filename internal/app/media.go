@@ -44,6 +44,12 @@ type mediaLoad struct {
 	// running the load.
 	done       bool
 	transition bool
+	// finished is closed once the load ends.
+	finished chan struct{}
+	// timeline maps the room's timeline onto the media it loads, which is
+	// a substitute when substitute is set.
+	timeline   timeline
+	substitute bool
 }
 
 // beginLoad starts a load for key, superseding the load in progress. It
@@ -60,8 +66,23 @@ func (s *Service) beginLoad(parent context.Context, key string) *mediaLoad {
 	if s.load != nil {
 		s.load.cancel()
 	}
-	s.load = &mediaLoad{key: key, ctx: ctx, cancel: cancel}
+	s.load = &mediaLoad{key: key, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
 	return s.load
+}
+
+// awaitLoad returns once the load in progress, if any, has ended.
+func (s *Service) awaitLoad() {
+	s.mu.RLock()
+	load := s.load
+	s.mu.RUnlock()
+	if load != nil {
+		// A load that was superseded or timed out is over for its callers
+		// even while its goroutine winds down.
+		select {
+		case <-load.finished:
+		case <-load.ctx.Done():
+		}
+	}
 }
 
 // superseded reports whether a newer load replaced load.
@@ -87,7 +108,10 @@ func (s *Service) endLoad(load *mediaLoad) {
 		s.endMediaTransition()
 	}
 	s.mu.Lock()
-	load.done = true
+	if !load.done {
+		load.done = true
+		close(load.finished)
+	}
 	s.mu.Unlock()
 }
 
@@ -108,6 +132,7 @@ func (s *Service) invalidateMediaLocked() uint64 {
 	s.stopLiveChatLocked()
 	s.selectedItem, s.selectedItemIdentity = "", ""
 	s.currentSource, s.currentPlayerSource = "", ""
+	s.timeline, s.substituting = timeline{}, false
 	s.sponsorSegments, s.lastSponsorEnd = nil, 0
 	s.setYouTubePlayingLocked(nil)
 	return s.mediaGen
@@ -186,6 +211,13 @@ type loadResult struct {
 func (s *Service) loadSource(load *mediaLoad, client *faroclient.Client, mediaPlayer player.Player, source string) (loadResult, error) {
 	s.beginMediaTransition()
 	load.transition = true
+	s.mu.Lock()
+	if s.load == load {
+		// Events of the media being opened are on its own timeline.
+		s.timeline, s.substituting = load.timeline, load.substitute
+		s.lastPlayer = player.State{}
+	}
+	s.mu.Unlock()
 	result, err := s.openSource(load, client, mediaPlayer, source)
 	if err != nil {
 		s.mu.Lock()
@@ -216,8 +248,8 @@ func (s *Service) openSource(load *mediaLoad, client *faroclient.Client, mediaPl
 		_ = mediaPlayer.SetRate(load.ctx, 1)
 	} else {
 		playback := localClockSnapshot(client).Playback
-		_ = mediaPlayer.Seek(load.ctx, playback.PositionSeconds)
-		_ = mediaPlayer.SetRate(load.ctx, normalizedRate(playback.Rate))
+		_ = mediaPlayer.Seek(load.ctx, load.timeline.toLocal(playback.PositionSeconds))
+		_ = mediaPlayer.SetRate(load.ctx, load.timeline.localRate(normalizedRate(playback.Rate)))
 	}
 	if err := load.ctx.Err(); err != nil {
 		return loadResult{}, err
@@ -309,11 +341,8 @@ func (s *Service) planSelectedLoad(ctx context.Context, client *faroclient.Clien
 	if selected {
 		return selectedLoad{}, false
 	}
-	source := item.URL
-	if source == "" && item.Media != nil {
-		source = s.localSource(item.Media.Fingerprint)
-	}
-	if source == "" {
+	source := s.itemSource(item)
+	if source.location == "" {
 		s.stopSelectedPlayback(client, item.ID)
 		// Someone who has the file shares it (or is about to), and the stream
 		// starts on its own; only a file nobody can provide is an error.
@@ -328,11 +357,19 @@ func (s *Service) planSelectedLoad(ctx context.Context, client *faroclient.Clien
 		}
 		return selectedLoad{}, false
 	}
+	s.mu.RLock()
+	dismissed := s.player == nil && s.playerDismissed
+	s.mu.RUnlock()
+	if dismissed {
+		// The player was closed: it stays closed until someone plays.
+		return selectedLoad{}, false
+	}
 	load := s.beginLoad(ctx, "item:"+item.ID+"|"+identity)
 	if load == nil {
 		return selectedLoad{}, false
 	}
-	return selectedLoad{load: load, item: item, identity: identity, source: source}, true
+	load.timeline, load.substitute = source.timeline, source.substitute
+	return selectedLoad{load: load, item: item, identity: identity, source: source.location}, true
 }
 
 func (s *Service) loadSelectedItem(client *faroclient.Client, plan selectedLoad) {
@@ -361,7 +398,9 @@ func (s *Service) loadSelectedItem(client *faroclient.Client, plan selectedLoad)
 	if media == nil {
 		media, _ = s.identifyAndRemember(source, item.Label, firstPositive(result.info.Duration, result.state.DurationSeconds))
 	}
-	if media != nil {
+	if media != nil && !load.substitute {
+		// What the player found out about the item's own media is news;
+		// a substitute's is not the item's.
 		if result.info.Title != "" {
 			media.Title = result.info.Title
 		}
@@ -616,7 +655,7 @@ func (s *Service) resolvePlaylistInputs(inputs []PlaylistInput) ([]protocol.Play
 			if input.DurationSeconds > 0 {
 				item.Media.DurationSeconds = input.DurationSeconds
 			} else if localPath == "" && item.URL == "" {
-				localPath = s.sharableSource(item.Media.Fingerprint)
+				localPath = s.localSource(item.Media.Fingerprint)
 			}
 			if item.Media.DurationSeconds <= 0 && localPath != "" {
 				probes[len(items)] = localPath
@@ -727,9 +766,70 @@ func (s *Service) SpinPlaylistWheel() error {
 	return client.SpinPlaylistWheel()
 }
 
-// reopenMediaAtRoomClock opens source at the room's position, for Play
-// pressed while no player shows anything.
-func (s *Service) reopenMediaAtRoomClock(source string, paused bool) error {
+// OpenPlayer opens the player on what the room shows, where the room is,
+// such as after the player was closed. The room's playback is not touched,
+// so it needs no control over it. With nothing to show, the player opens
+// empty.
+func (s *Service) OpenPlayer() error {
+	client, err := s.connected()
+	if err != nil {
+		return err
+	}
+	shown, err := s.showRoomMedia(client)
+	if err != nil || shown {
+		return err
+	}
+	_, _, err = s.ensurePlayer(playerStartExplicit)
+	return err
+}
+
+// showRoomMedia opens the player on what the room shows, where the room is,
+// leaving the room's playback alone: the selected queue item from wherever
+// it plays here, or media opened outside the queue. It reports false when
+// there is nothing to show. Media that arrives later, such as a friend's
+// stream just requested, opens on its own.
+func (s *Service) showRoomMedia(client *faroclient.Client) (bool, error) {
+	s.mu.Lock()
+	s.playerDismissed = false
+	manual, sessionCtx := s.manualSource, s.sessionCtx
+	s.mu.Unlock()
+	if sessionCtx == nil {
+		return false, errors.New("not connected")
+	}
+	item, ok := selectedPlaylistItem(client.Snapshot().Playlist)
+	if !ok {
+		if manual == "" {
+			return false, nil
+		}
+		return true, s.openAtRoomClock(client, manual)
+	}
+	if s.itemSource(item).location != "" {
+		s.applySelectedPlaylist(sessionCtx, client)
+		return true, nil
+	}
+	if item.Media == nil {
+		return false, errors.New("locate a playable copy of the selected item")
+	}
+	if gateway := s.streamGateway(item); gateway != "" {
+		return true, s.openAtRoomClock(client, gateway)
+	}
+	s.reconcilePlaylistStreams(sessionCtx, client)
+	s.mu.RLock()
+	requesting := s.stream != nil
+	s.mu.RUnlock()
+	// A friend who has the file shares it automatically a moment after it
+	// is selected, and a failed offer is retried after a pause; the stream
+	// then opens the player on its own.
+	if !requesting && !(s.StreamingAvailable() && awaitingSharedCopy(client.Snapshot(), item.Media.Fingerprint)) {
+		return false, errors.New("locate a local copy or ask someone to offer the selected item")
+	}
+	return true, nil
+}
+
+// openAtRoomClock opens source, which is media opened outside the queue or
+// a friend's stream of the selected item, where the room is, and announces
+// it. The room's playback is left alone.
+func (s *Service) openAtRoomClock(client *faroclient.Client, source string) error {
 	s.mu.RLock()
 	sessionCtx := s.sessionCtx
 	s.mu.RUnlock()
@@ -756,13 +856,11 @@ func (s *Service) reopenMediaAtRoomClock(source string, paused bool) error {
 		identity.Media = stream.media
 	}
 	s.mu.RUnlock()
-	_, queued := selectedPlaylistItem(client.Snapshot().Playlist)
-	queueSource := queued && s.sourceForPlayback(client) == source
+	queued, queueSource := s.streamedSelection(client, source)
 	result, err := s.loadSource(load, client, mediaPlayer, source)
 	if err != nil {
 		if s.superseded(load) {
-			// A newer load owns the player; the caller's pause or resume
-			// applies to it instead.
+			// A newer load owns the player.
 			return nil
 		}
 		if load.ctx.Err() != nil {
@@ -782,38 +880,40 @@ func (s *Service) reopenMediaAtRoomClock(source string, paused bool) error {
 	if identity.Path != "" {
 		s.rememberSource(identity.Media.Fingerprint, identity.Path)
 	}
-	itemID, itemIdentity := "", ""
-	if item, ok := selectedPlaylistItem(client.Snapshot().Playlist); ok && s.sourceForPlayback(client) == source {
-		itemID, itemIdentity = item.ID, playlistItemIdentity(item)
-	}
+	item, stillQueued := s.streamedSelection(client, source)
 	s.mu.Lock()
 	if s.load != load {
 		s.mu.Unlock()
 		return nil
 	}
-	if !s.loadOwnsPlayerLocked(load, client, mediaPlayer) || queueSource && itemID == "" {
+	if !s.loadOwnsPlayerLocked(load, client, mediaPlayer) || queueSource && (!stillQueued || item.ID != queued.ID) {
 		s.mu.Unlock()
 		return errors.New("selected item changed while opening media")
 	}
 	gen := s.commitSourceLocked(result)
-	s.selectedItem, s.selectedItemIdentity = itemID, itemIdentity
-	if itemID == "" {
-		s.manualSource = source
-	} else {
+	if queueSource {
+		s.selectedItem, s.selectedItemIdentity = item.ID, playlistItemIdentity(item)
 		s.manualSource = ""
+	} else {
+		s.selectedItem, s.selectedItemIdentity = "", ""
+		s.manualSource = source
 	}
 	s.mu.Unlock()
-	playback := localClockSnapshot(client).Playback
-	_, err = s.finishLoad(load, mediaPlayer, paused, func(finalPaused bool) error {
-		if err := s.publishMedia(client, gen, &identity.Media); err != nil {
-			return err
-		}
-		return client.SetPlayback(protocol.PlaybackSet{
-			PositionSeconds: playback.PositionSeconds, Paused: finalPaused,
-			Rate: normalizedRate(playback.Rate), Seek: true,
-		})
-	})
+	if err := s.publishMedia(client, gen, &identity.Media); err != nil {
+		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "media_publish", Message: err.Error()}})
+	}
+	_, err = s.finishLoad(load, mediaPlayer, localClockSnapshot(client).Playback.Paused, nil)
 	return err
+}
+
+// streamedSelection returns the selected queue item if source is the
+// friend's stream of it.
+func (s *Service) streamedSelection(client *faroclient.Client, source string) (protocol.PlaylistItem, bool) {
+	item, ok := selectedPlaylistItem(client.Snapshot().Playlist)
+	if !ok || s.streamGateway(item) != source {
+		return protocol.PlaylistItem{}, false
+	}
+	return item, true
 }
 
 func (s *Service) LocatePlaylistItem(itemID, source string) error {
@@ -847,6 +947,14 @@ func (s *Service) LocatePlaylistItem(itemID, source string) error {
 	s.mu.RUnlock()
 	if stream != nil && stream.media.Fingerprint == identity.Media.Fingerprint {
 		s.retireStream(client, stream, nil)
+	}
+	// The item's own file replaces a substitute playing for it.
+	s.mu.RLock()
+	substituteShown := s.substituting && s.selectedItem != ""
+	s.mu.RUnlock()
+	if item, ok := selectedPlaylistItem(client.Snapshot().Playlist); ok && substituteShown && itemFingerprint(item) == identity.Media.Fingerprint {
+		s.reloadItem(client, item)
+		return nil
 	}
 	if sessionCtx != nil {
 		s.applySelectedPlaylist(sessionCtx, client)
@@ -906,7 +1014,7 @@ func (s *Service) finishMediaTransition(ctx context.Context, mediaPlayer player.
 	if queued != nil {
 		paused = *queued
 	}
-	err := (&trackedPlayer{Player: mediaPlayer, service: s}).SetPaused(ctx, paused)
+	err := s.tracked(mediaPlayer).SetPaused(ctx, paused)
 	if err == nil && publish != nil {
 		err = publish(paused)
 	}
@@ -1170,7 +1278,7 @@ func (s *Service) TimelineSegments() []TimelineSegment {
 	}
 	if mediaPlayer != nil {
 		ctx, cancel := context.WithTimeout(s.root, 2*time.Second)
-		state, err := mediaPlayer.State(ctx)
+		state, err := s.tracked(mediaPlayer).State(ctx)
 		cancel()
 		if err == nil {
 			for index, chapter := range state.Chapters {
@@ -1211,14 +1319,10 @@ func firstPositive(values ...float64) float64 {
 }
 
 func (s *Service) identifyAndRemember(source, title string, duration float64) (*protocol.Media, error) {
-	// A forced copy plays as the queue item it was chosen for.
-	if fingerprint := s.forcedFingerprint(source); fingerprint != "" {
-		if client, err := s.connected(); err == nil {
-			for _, item := range client.Snapshot().Playlist.Items {
-				if item.Media != nil && item.Media.Fingerprint == fingerprint {
-					return cloneStreamMedia(item.Media), nil
-				}
-			}
+	// A substitute plays as the queue item it was chosen for.
+	if client, err := s.connected(); err == nil {
+		if item, ok := s.substituteItem(client, source); ok {
+			return cloneStreamMedia(item.Media), nil
 		}
 	}
 	identity, err := mediaid.Inspect(source, title, duration)
@@ -1232,27 +1336,23 @@ func (s *Service) identifyAndRemember(source, title string, duration float64) (*
 }
 
 // localCopy is a file known to hold a media fingerprint, with the size and
-// modification time it had when it was identified. A forced copy is one
-// the user chose for a queue item although it is a different file, such as
-// another release of the same film: it plays for this user only and is
-// never shared or reported to the room as the item's file.
+// modification time it had when it was identified.
 type localCopy struct {
 	path     string
 	size     int64
 	modified time.Time
-	forced   bool
 }
 
 func (s *Service) rememberSource(fingerprint, source string) {
 	if fingerprint == "" || source == "" {
 		return
 	}
-	info, err := os.Stat(source)
-	if err != nil || !info.Mode().IsRegular() {
+	copy, err := statCopy(source)
+	if err != nil {
 		return
 	}
 	s.mu.Lock()
-	s.sources[fingerprint] = localCopy{path: source, size: info.Size(), modified: info.ModTime()}
+	s.sources[fingerprint] = copy
 	s.mu.Unlock()
 }
 
@@ -1261,52 +1361,52 @@ func (s *Service) rememberSource(fingerprint, source string) {
 // identified is forgotten, so playback falls back to a stream instead of
 // failing, and the queue shows the item as missing.
 func (s *Service) localSource(fingerprint string) string {
-	path, _ := s.localCopyOf(fingerprint)
-	return path
-}
-
-// sharableSource is localSource without forced copies: the files that are
-// what the room thinks they are, which alone may be shared, reported as
-// available, or measured for the queue.
-func (s *Service) sharableSource(fingerprint string) string {
-	if path, forced := s.localCopyOf(fingerprint); !forced {
-		return path
-	}
-	return ""
-}
-
-func (s *Service) localCopyOf(fingerprint string) (string, bool) {
 	if fingerprint == "" {
-		return "", false
+		return ""
 	}
 	s.mu.RLock()
 	known, ok := s.sources[fingerprint]
 	s.mu.RUnlock()
 	if !ok {
-		return "", false
+		return ""
 	}
-	if info, err := os.Stat(known.path); err == nil && info.Mode().IsRegular() && info.Size() == known.size && info.ModTime().Equal(known.modified) {
-		return known.path, known.forced
+	if known.unchanged() {
+		return known.path
 	}
 	s.mu.Lock()
 	if s.sources[fingerprint] == known {
 		delete(s.sources, fingerprint)
 	}
 	s.mu.Unlock()
-	return "", false
+	return ""
 }
 
-// forcedFingerprint returns the queue fingerprint a forced copy at path
-// stands in for.
-func (s *Service) forcedFingerprint(path string) string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for fingerprint, known := range s.sources {
-		if known.forced && known.path == path {
-			return fingerprint
-		}
+// itemSource is what plays a queue item on this device, if anything does
+// here: its link, the item's own file, or the substitute chosen for it, in
+// that order. A friend's stream is not one; see streamGateway.
+func (s *Service) itemSource(item protocol.PlaylistItem) playSource {
+	if item.URL != "" {
+		return playSource{location: item.URL}
 	}
-	return ""
+	if item.Media == nil {
+		return playSource{}
+	}
+	if path := s.localSource(item.Media.Fingerprint); path != "" {
+		return playSource{location: path}
+	}
+	if chosen, ok := s.substituteFor(item.ID); ok {
+		return playSource{location: chosen.copy.path, substitute: true, timeline: timelineOf(chosen.timing)}
+	}
+	return playSource{}
+}
+
+// playSource is where a queue item plays from.
+type playSource struct {
+	location string
+	// substitute is set for a file chosen to play in place of the item's,
+	// whose timeline maps onto the room's through timeline.
+	substitute bool
+	timeline   timeline
 }
 
 func (s *Service) forgetSource(fingerprint string) {
@@ -1333,121 +1433,14 @@ func (s *Service) PlaylistAvailability() map[string]bool {
 		return result
 	}
 	// The room learns only of the files that are what the queue says: a
-	// forced copy is not one friends could be streamed.
+	// substitute is not one friends could be streamed.
 	shared := make(map[string]bool)
 	for _, item := range client.Snapshot().Playlist.Items {
-		path, forced := "", false
-		if item.Media != nil {
-			path, forced = s.localCopyOf(item.Media.Fingerprint)
-		}
-		result[item.ID] = item.URL != "" || path != ""
-		shared[item.ID] = item.URL != "" || path != "" && !forced
+		source := s.itemSource(item)
+		result[item.ID] = source.location != ""
+		shared[item.ID] = source.location != "" && !source.substitute
 	}
 	s.publishAvailability(client, shared)
-	return result
-}
-
-// ForcePlaylistItemFile plays source for a queue item although it is not
-// the item's file, as when friends have different releases of the same
-// film. The player follows the room's position in it like any copy, so it
-// stays in sync when both files share a timeline. It plays for this user
-// only: it is never shared or reported to the room as the item's file. A
-// file that does match is simply located.
-func (s *Service) ForcePlaylistItemFile(itemID, source string) error {
-	client, err := s.connected()
-	if err != nil {
-		return err
-	}
-	var wanted *protocol.PlaylistItem
-	for index, item := range client.Snapshot().Playlist.Items {
-		if item.ID == itemID {
-			wanted = &client.Snapshot().Playlist.Items[index]
-			break
-		}
-	}
-	if wanted == nil || wanted.Media == nil || wanted.URL != "" || wanted.Media.Fingerprint == "" {
-		return errors.New("only a file in the queue can be played from another file")
-	}
-	identity, err := mediaid.Inspect(source, wanted.Label, wanted.Media.DurationSeconds)
-	if err != nil {
-		return err
-	}
-	if identity.Path == "" {
-		return errors.New("choose a file on this device")
-	}
-	if identity.Media.Fingerprint == wanted.Media.Fingerprint {
-		return s.LocatePlaylistItem(itemID, source)
-	}
-	info, err := os.Stat(identity.Path)
-	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("choose a file on this device")
-	}
-	s.mu.Lock()
-	s.sources[wanted.Media.Fingerprint] = localCopy{path: identity.Path, size: info.Size(), modified: info.ModTime(), forced: true}
-	stream, sessionCtx := s.stream, s.sessionCtx
-	// The item reloads from the chosen file if it is playing.
-	if s.selectedItem == itemID {
-		s.selectedItem, s.selectedItemIdentity = "", ""
-	}
-	s.mu.Unlock()
-	if stream != nil && stream.media.Fingerprint == wanted.Media.Fingerprint {
-		s.retireStream(client, stream, nil)
-	}
-	s.PlaylistAvailability()
-	if sessionCtx != nil {
-		s.applySelectedPlaylist(sessionCtx, client)
-	}
-	return nil
-}
-
-// StopForcingPlaylistItemFile forgets the file chosen for a queue item with
-// ForcePlaylistItemFile.
-func (s *Service) StopForcingPlaylistItemFile(itemID string) error {
-	client, err := s.connected()
-	if err != nil {
-		return err
-	}
-	for _, item := range client.Snapshot().Playlist.Items {
-		if item.ID != itemID || item.Media == nil {
-			continue
-		}
-		s.mu.Lock()
-		forced := s.sources[item.Media.Fingerprint].forced
-		if forced {
-			delete(s.sources, item.Media.Fingerprint)
-			if s.selectedItem == itemID {
-				s.selectedItem, s.selectedItemIdentity = "", ""
-			}
-		}
-		sessionCtx := s.sessionCtx
-		s.mu.Unlock()
-		if forced {
-			s.PlaylistAvailability()
-			if sessionCtx != nil {
-				s.applySelectedPlaylist(sessionCtx, client)
-			}
-		}
-		return nil
-	}
-	return nil
-}
-
-// ForcedPlaylistFiles names, by queue item, the files chosen with
-// ForcePlaylistItemFile.
-func (s *Service) ForcedPlaylistFiles() map[string]string {
-	result := make(map[string]string)
-	client, err := s.connected()
-	if err != nil {
-		return result
-	}
-	for _, item := range client.Snapshot().Playlist.Items {
-		if item.Media == nil {
-			continue
-		}
-		if path, forced := s.localCopyOf(item.Media.Fingerprint); forced {
-			result[item.ID] = filepath.Base(path)
-		}
-	}
 	return result
 }
 

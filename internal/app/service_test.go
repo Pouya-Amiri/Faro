@@ -841,8 +841,8 @@ func TestRemovingSelectedFileStopsPlaybackAndCannotReopenIt(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	client, _ := s.connected()
-	if source := s.sourceForPlayback(client); source != "" {
-		t.Fatalf("removed selection resolved stale source %q", source)
+	if item, ok := selectedPlaylistItem(client.Snapshot().Playlist); ok {
+		t.Fatalf("removed selection is still selected: %+v", item)
 	}
 	snapshot, err := s.Snapshot()
 	if err != nil {
@@ -1990,4 +1990,85 @@ func TestReconnectRepublishesCommittedMedia(t *testing.T) {
 		media := viewerMedia()
 		return media != nil && *media == announced
 	})
+}
+
+// A member of a moderated room who closed their player opens it again where
+// the room is, without needing control of the room's playback.
+func TestMemberReopensAClosedPlayerWhereTheRoomIs(t *testing.T) {
+	t.Setenv("FARO_TLS_DIR", t.TempDir())
+	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.Shutdown)
+	t.Cleanup(viewer.Shutdown)
+	host.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
+	var players []*lifecyclePlayer
+	var playersMu sync.Mutex
+	viewer.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) {
+		mediaPlayer := newLifecyclePlayer()
+		playersMu.Lock()
+		players = append(players, mediaPlayer)
+		playersMu.Unlock()
+		return mediaPlayer, nil
+	}
+	latest := func() *lifecyclePlayer {
+		playersMu.Lock()
+		defer playersMu.Unlock()
+		return players[len(players)-1]
+	}
+	for index, s := range []*Service{host, viewer} {
+		name := "Host"
+		if index == 1 {
+			name = "Viewer"
+		}
+		if err := s.Connect(ConnectionRequest{Invite: status.LocalInvite, Name: name, Player: "mpv"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := host.SetRoomMode(protocol.RoomModerated); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "episode.mkv")
+	if err := os.WriteFile(path, []byte(strings.Repeat("episode-", 1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SetPlaylist([]PlaylistInput{{Label: "Episode", Source: path}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := host.Snapshot()
+	viewer.rememberSource(snapshot.Playlist.Items[0].Media.Fingerprint, path)
+	if err := host.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the item did not open", func() bool { return playerSource(viewer) == path && playerSource(host) == path })
+	if err := host.Seek(120); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SetPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the room did not start", func() bool {
+		snapshot, err := viewer.Snapshot()
+		return err == nil && !snapshot.Playback.Paused && snapshot.Playback.PositionSeconds >= 120
+	})
+	viewer.mu.RLock()
+	closed := viewer.player
+	viewer.mu.RUnlock()
+	viewer.releasePlayer(closed, "", true)
+	if viewer.PlayerOpen() {
+		t.Fatal("the closed player is still open")
+	}
+	if err := viewer.OpenPlayer(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the player did not reopen on the item", func() bool { return playerSource(viewer) == path })
+	waitFor(t, "the player did not reopen where the room is, playing", func() bool {
+		state, _ := latest().State(context.Background())
+		return state.PositionSeconds >= 120 && !state.Paused
+	})
+	if snapshot, _ := host.Snapshot(); snapshot.Playback.Paused {
+		t.Fatal("reopening the player changed the room's playback")
+	}
 }

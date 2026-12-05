@@ -77,9 +77,15 @@ type Event struct {
 	StreamChat *StreamChat               `json:"streamChat,omitempty"`
 	Sync       *SyncStatus               `json:"sync,omitempty"`
 	YouTube    *YouTubePlaying           `json:"youtube,omitempty"`
+	Player     *PlayerStatus             `json:"player,omitempty"`
 	// Precache reports that precaching changed; PrecacheStatuses tells how.
 	Precache        bool  `json:"precache,omitempty"`
 	ServerNowUnixMs int64 `json:"serverNowUnixMs,omitempty"`
+}
+
+// PlayerStatus tells whether the media player is open.
+type PlayerStatus struct {
+	Open bool `json:"open"`
 }
 
 // StreamStatus is desktop-local lifecycle state. It is deliberately not part
@@ -200,58 +206,63 @@ type Service struct {
 	// keep out after a ban. Set once before the service is used.
 	identity string
 
-	mu                      sync.RWMutex
-	sessionCtx              context.Context
-	connectCancel           context.CancelFunc
-	connectAttempt          uint64
-	cancel                  context.CancelFunc
-	client                  *faroclient.Client
-	player                  player.Player
-	playerCancel            context.CancelFunc
-	playerContext           context.Context
-	playerDismissed         bool
-	playerCloseGeneration   uint64
-	wheelID                 string
-	wheelCloseGeneration    uint64
-	sync                    *syncer.Controller
-	invite                  invite.Invite
-	ownerToken              string
-	lastPlayer              player.State
-	expectedPause           *bool
-	expectedSeek            *float64
-	expectedRate            *float64
-	expectedUntil           time.Time
-	suppressUntil           time.Time
-	localPlaybackPending    bool
-	openingMedia            bool
-	transitionPaused        *bool
-	selectedItem            string
-	selectedItemIdentity    string
-	load                    *mediaLoad
-	mediaGen                uint64
-	published               publishedMedia
-	currentLive             bool
-	liveProbe               liveProbe
-	recovery                playbackRecovery
-	liveChat                *liveChatReader
-	liveChatSession         uint64
-	lastRemoteRevision      uint64
-	currentSource           string
-	manualSource            string
-	currentPlayerSource     string
-	stateMu                 sync.Mutex
-	stateDir                string
-	youtubeQualities        map[string]int
-	youtubeMaxHeight        int
-	youtubePlaying          *YouTubePlaying
-	pendingResume           *pendingResume
-	sponsorBlock            bool
-	sponsorSegments         []youtube.Segment
-	lastSponsorEnd          float64
-	request                 ConnectionRequest
-	startPlayer             func(context.Context, ConnectionRequest) (player.Player, error)
-	youtube                 youtubeResolver
-	sources                 map[string]localCopy
+	mu                    sync.RWMutex
+	sessionCtx            context.Context
+	connectCancel         context.CancelFunc
+	connectAttempt        uint64
+	cancel                context.CancelFunc
+	client                *faroclient.Client
+	player                player.Player
+	playerCancel          context.CancelFunc
+	playerContext         context.Context
+	playerDismissed       bool
+	playerCloseGeneration uint64
+	wheelID               string
+	wheelCloseGeneration  uint64
+	sync                  *syncer.Controller
+	invite                invite.Invite
+	ownerToken            string
+	lastPlayer            player.State
+	expectedPause         *bool
+	expectedSeek          *float64
+	expectedRate          *float64
+	expectedUntil         time.Time
+	suppressUntil         time.Time
+	localPlaybackPending  bool
+	openingMedia          bool
+	transitionPaused      *bool
+	selectedItem          string
+	selectedItemIdentity  string
+	load                  *mediaLoad
+	mediaGen              uint64
+	published             publishedMedia
+	currentLive           bool
+	liveProbe             liveProbe
+	recovery              playbackRecovery
+	liveChat              *liveChatReader
+	liveChatSession       uint64
+	lastRemoteRevision    uint64
+	currentSource         string
+	manualSource          string
+	currentPlayerSource   string
+	stateMu               sync.Mutex
+	stateDir              string
+	youtubeQualities      map[string]int
+	youtubeMaxHeight      int
+	youtubePlaying        *YouTubePlaying
+	pendingResume         *pendingResume
+	sponsorBlock          bool
+	sponsorSegments       []youtube.Segment
+	lastSponsorEnd        float64
+	request               ConnectionRequest
+	startPlayer           func(context.Context, ConnectionRequest) (player.Player, error)
+	youtube               youtubeResolver
+	sources               map[string]localCopy
+	substitutes           map[string]substitute
+	// timeline maps the room's timeline onto what the player shows, and
+	// substituting is set while that is a substitute.
+	timeline                timeline
+	substituting            bool
 	localServer             *faroserver.Server
 	serverStarting          bool
 	serverCancel            context.CancelFunc
@@ -300,7 +311,7 @@ func New(root context.Context, sink EventSink) *Service {
 		sink = func(Event) {}
 	}
 	return &Service{
-		root: root, sink: sink, sources: make(map[string]localCopy), startPlayer: startPlayer, log: func(string, ...any) {},
+		root: root, sink: sink, sources: make(map[string]localCopy), substitutes: make(map[string]substitute), startPlayer: startPlayer, log: func(string, ...any) {},
 		youtube: youtube.NewResolver(), youtubeQualities: make(map[string]int), sponsorBlock: true, autoOffer: true,
 		streamFactory: tailcattransport.Factory{}, streamCapabilities: make(map[string]string),
 		streamFailures: make(map[failureKey]*streamFailure),

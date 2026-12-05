@@ -96,21 +96,21 @@ func (s *Service) consumePlayer(ctx context.Context, mediaPlayer player.Player) 
 		select {
 		case <-playerDone:
 			if ctx.Err() == nil {
-				s.releasePlayer(mediaPlayer, "Player closed. Play an item to reopen it.", true)
+				s.releasePlayer(mediaPlayer, "Player closed. Open player brings it back where the room is.", true)
 			}
 			return
 		case event, ok := <-mediaPlayer.Events():
 			if !ok {
-				s.releasePlayer(mediaPlayer, "Player closed. Play an item to reopen it.", true)
+				s.releasePlayer(mediaPlayer, "Player closed. Open player brings it back where the room is.", true)
 				return
 			}
 			if event.Kind == player.EventClosed {
 				if ctx.Err() != nil {
 					return
 				}
-				message := "Player closed. Faro is still connected and will reopen it when you play media."
+				message := "Player closed. Open player brings it back where the room is."
 				if event.Err != nil {
-					message = "Player closed: " + event.Err.Error() + ". Faro is still connected."
+					message = "Player closed: " + event.Err.Error() + ". Open player brings it back where the room is."
 				}
 				s.releasePlayer(mediaPlayer, message, true)
 				return
@@ -119,6 +119,7 @@ func (s *Service) consumePlayer(ctx context.Context, mediaPlayer player.Player) 
 			if client == nil {
 				continue
 			}
+			event.State = s.currentTimeline().roomState(event.State)
 			if event.Kind == player.EventFailed && event.Err != nil {
 				s.log("player: %v", event.Err)
 				s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_failed", Message: event.Err.Error()}})

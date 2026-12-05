@@ -291,3 +291,29 @@ func TestChangePlayerReopensTheSelectedItem(t *testing.T) {
 		t.Fatal("an unsupported player was accepted")
 	}
 }
+
+// A player that fails to start leaves the working one playing, and later
+// starts keep using the working one's settings.
+func TestChangePlayerKeepsTheWorkingPlayerWhenTheNewOneFails(t *testing.T) {
+	s, current := liveRoom(t, nil)
+	first := playURL(t, s, "https://example.test/video.mp4", current)
+	start := s.startPlayer
+	s.startPlayer = func(ctx context.Context, request ConnectionRequest) (player.Player, error) {
+		if request.Player == "vlc" {
+			return nil, errors.New("vlc is not installed")
+		}
+		return start(ctx, request)
+	}
+	if err := s.ChangePlayer("vlc", "", nil); err == nil {
+		t.Fatal("a player that did not start was reported as switched to")
+	}
+	s.mu.RLock()
+	mediaPlayer, selected, request := s.player, s.selectedItem, s.request
+	s.mu.RUnlock()
+	if mediaPlayer != player.Player(first) || selected == "" {
+		t.Fatal("the working player was let go of")
+	}
+	if request.Player == "vlc" {
+		t.Fatal("the failed player was kept as the one to start")
+	}
+}

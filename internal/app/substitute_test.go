@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,10 +12,11 @@ import (
 	"github.com/Pouya-Amiri/Faro/internal/player"
 )
 
-// A file chosen for a queue item although it is another file plays for its
-// chooser in the item's place, while the room keeps seeing the item's own
-// file: the chosen file is never reported, shared or published.
-func TestForcedFilePlaysInPlaceOfTheItemForItsChooserOnly(t *testing.T) {
+// A substitute plays for its chooser in the item's place, on the item's
+// timeline through its timing, while the room keeps seeing the item's own
+// file: the substitute is never reported, shared or published. Removing it
+// stops it playing.
+func TestSubstitutePlaysInPlaceOfTheItemForItsChooserOnly(t *testing.T) {
 	t.Setenv("FARO_TLS_DIR", t.TempDir())
 	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
 	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost"})
@@ -58,14 +60,14 @@ func TestForcedFilePlaysInPlaceOfTheItemForItsChooserOnly(t *testing.T) {
 	if err := viewer.LocatePlaylistItem(itemID, other); err == nil {
 		t.Fatal("a different file was located as the item's own")
 	}
-	if err := viewer.ForcePlaylistItemFile(itemID, other); err != nil {
+	if err := viewer.SetSubstitute(itemID, other); err != nil {
 		t.Fatal(err)
 	}
 	if !viewer.PlaylistAvailability()[itemID] {
 		t.Fatal("the item is not playable from the chosen file")
 	}
-	if forced := viewer.ForcedPlaylistFiles(); forced[itemID] != filepath.Base(other) {
-		t.Fatalf("forced files = %v", forced)
+	if substitutes := viewer.Substitutes(); substitutes[itemID].Name != filepath.Base(other) {
+		t.Fatalf("substitutes = %v", substitutes)
 	}
 	viewer.availabilityMu.Lock()
 	reported := slices.Contains(viewer.availabilitySent, fingerprint)
@@ -89,10 +91,56 @@ func TestForcedFilePlaysInPlaceOfTheItemForItsChooserOnly(t *testing.T) {
 		}
 		return true
 	})
-	if err := viewer.StopForcingPlaylistItemFile(itemID); err != nil {
+	// The substitute starts 30 seconds later and runs at 25/23.976 speed.
+	speed := 25 / 23.976
+	if err := host.Seek(100); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the viewer did not follow the seek", func() bool {
+		snapshot, err := viewer.Snapshot()
+		return err == nil && snapshot.Playback.PositionSeconds >= 99
+	})
+	if err := viewer.SetSubstituteTiming(itemID, SubstituteTiming{OffsetSeconds: 30, Speed: speed}); err != nil {
+		t.Fatal(err)
+	}
+	raw := func() player.State {
+		state, _ := players[len(players)-1].State(context.Background())
+		return state
+	}
+	waitFor(t, "the substitute did not move to the room's place on its timeline", func() bool {
+		return math.Abs(raw().PositionSeconds-(100*speed+30)) < 1
+	})
+	if rate := raw().Rate; math.Abs(rate-speed) > .001 {
+		t.Fatalf("the substitute plays at %v, want %v", rate, speed)
+	}
+	if err := viewer.SetSubstituteTiming(itemID, SubstituteTiming{Speed: 3}); err == nil {
+		t.Fatal("an impossible speed was accepted")
+	}
+	if err := viewer.RemoveSubstitute(itemID); err != nil {
 		t.Fatal(err)
 	}
 	if viewer.PlaylistAvailability()[itemID] {
-		t.Fatal("the chosen file was not forgotten")
+		t.Fatal("the substitute was not forgotten")
+	}
+	waitFor(t, "the substitute kept playing after it was removed", func() bool { return playerSource(viewer) != other })
+}
+
+func TestSubstituteTimelineMapsBothWays(t *testing.T) {
+	mapping := timelineOf(SubstituteTiming{OffsetSeconds: -12, Speed: 2})
+	if got := mapping.toLocal(100); got != 188 {
+		t.Fatalf("toLocal(100) = %v", got)
+	}
+	if got := mapping.toRoom(188); got != 100 {
+		t.Fatalf("toRoom(188) = %v", got)
+	}
+	if got := mapping.toLocal(2); got != 0 {
+		t.Fatalf("a room position before the substitute starts maps to %v", got)
+	}
+	state := mapping.roomState(player.State{PositionSeconds: 188, Rate: 2, DurationSeconds: 388, Chapters: []player.Chapter{{StartSeconds: 28}}})
+	if state.PositionSeconds != 100 || state.Rate != 1 || state.DurationSeconds != 200 || state.Chapters[0].StartSeconds != 20 {
+		t.Fatalf("room state = %+v", state)
+	}
+	if (timeline{}).toLocal(42) != 42 {
+		t.Fatal("the zero timeline is not the identity")
 	}
 }

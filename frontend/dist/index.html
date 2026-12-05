@@ -25,7 +25,7 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=44" />
+    <link rel="stylesheet" href="/styles.css?v=45" />
     <link rel="stylesheet" href="/desktop.css?v=18" />
   </head>
   <body>
@@ -297,6 +297,10 @@
                   </div>
                   <h1 id="media-title" class="media-title-heading" title="No media loaded">No media loaded</h1>
                 </div>
+                <button id="open-player" class="btn btn-secondary btn-sm open-player-btn hidden" type="button" title="Open your player where the room is">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg>
+                  <span>Open player</span>
+                </button>
               </div>
 
               <!-- Media Mismatch Warning -->
@@ -990,6 +994,56 @@
           </form>
         </dialog>
 
+        <dialog id="substitute-dialog" class="desktop-modal compact-modal substitute-modal" aria-labelledby="substitute-title">
+          <form method="dialog" class="modal-shell compact-modal-shell">
+            <header class="modal-header">
+              <div class="modal-title-group">
+                <h2 id="substitute-title">Sync your file</h2>
+                <span id="substitute-item" class="modal-subtitle"></span>
+              </div>
+            </header>
+            <div class="substitute-body">
+              <div class="form-group">
+                <span class="form-label">Your file</span>
+                <div class="input-with-action">
+                  <input id="substitute-file" class="form-input" readonly tabindex="-1" />
+                  <button id="substitute-change" class="btn btn-secondary" type="button">Change…</button>
+                </div>
+                <small class="form-hint">Plays in place of the queue's file for you only. It is never shared with the room.</small>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="substitute-offset">Offset</label>
+                <div class="substitute-offset">
+                  <button class="btn btn-secondary btn-sm" type="button" data-nudge="-1">−1 s</button>
+                  <button class="btn btn-secondary btn-sm" type="button" data-nudge="-0.1">−0.1</button>
+                  <div class="substitute-offset-field">
+                    <input id="substitute-offset" class="form-input" type="number" step="0.1" inputmode="decimal" />
+                    <span aria-hidden="true">s</span>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" type="button" data-nudge="0.1">+0.1</button>
+                  <button class="btn btn-secondary btn-sm" type="button" data-nudge="1">+1 s</button>
+                </div>
+                <small class="form-hint">How much later each scene comes in your file, such as when it has a longer intro. Negative if it comes earlier.</small>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="substitute-speed">Frame rate</label>
+                <select id="substitute-speed" class="form-select">
+                  <option value="1">Same as the queue's file</option>
+                  <option value="0.95904">Yours is 25 fps, the queue's 23.976 fps</option>
+                  <option value="1.04271">Yours is 23.976 fps, the queue's 25 fps</option>
+                  <option value="0.96">Yours is 25 fps, the queue's 24 fps</option>
+                  <option value="1.04167">Yours is 24 fps, the queue's 25 fps</option>
+                </select>
+                <small class="form-hint">A release converted to another frame rate (such as a European PAL release) runs at a slightly different speed.</small>
+              </div>
+            </div>
+            <footer class="modal-footer">
+              <button id="substitute-remove" class="btn btn-secondary substitute-remove" type="button">Stop using this file</button>
+              <button class="btn btn-primary" value="done">Done</button>
+            </footer>
+          </form>
+        </dialog>
+
         <dialog id="confirm-dialog" class="desktop-modal compact-modal">
           <form method="dialog" class="modal-shell compact-modal-shell">
             <header class="modal-header">
@@ -1083,6 +1137,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=35"></script>
+    <script type="module" src="/app.js?v=36"></script>
   </body>
 </html>

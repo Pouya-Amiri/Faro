@@ -38,11 +38,11 @@ func (s *Service) OfferPlaylistStream(itemID string) error {
 		if item.ID != itemID || item.Media == nil {
 			continue
 		}
-		path, forced := s.localCopyOf(item.Media.Fingerprint)
-		if forced {
-			return errors.New("your copy of this item is a different file, so it cannot be shared as this item")
-		}
+		path := s.localSource(item.Media.Fingerprint)
 		if path == "" {
+			if _, ok := s.substituteFor(item.ID); ok {
+				return errors.New("you play this item from a different file, so it cannot be shared as this item")
+			}
 			return errors.New("locate your copy before sharing it")
 		}
 		s.streamOfferMu.Lock()

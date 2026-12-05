@@ -94,6 +94,10 @@ func (s *Service) SetPaused(paused bool) error {
 func (s *Service) setPaused(paused, deferrable bool) error {
 	if !paused {
 		s.resumeStreamingIntent()
+		// Play is an explicit wish to watch: a closed player opens again.
+		s.mu.Lock()
+		s.playerDismissed = false
+		s.mu.Unlock()
 		if deferrable && s.deferResume() {
 			return nil
 		}
@@ -108,50 +112,24 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 		if err != nil {
 			return err
 		}
-		source := s.sourceForPlayback(client)
-		if !paused && source == "" {
-			snapshot := client.Snapshot()
-			if snapshot.Playlist.Selected < 0 || snapshot.Playlist.Selected >= len(snapshot.Playlist.Items) {
-				s.mu.RLock()
-				source = s.manualSource
-				s.mu.RUnlock()
-			} else {
-				item := snapshot.Playlist.Items[snapshot.Playlist.Selected]
-				if item.Media == nil {
-					return errors.New("locate a playable copy of the selected item")
-				}
-				s.mu.Lock()
-				s.playerDismissed = false
-				s.mu.Unlock()
-				s.reconcilePlaylistStreams(s.root, client)
-				s.mu.RLock()
-				requesting := s.stream != nil
-				s.mu.RUnlock()
-				// A friend who has the file shares it automatically a moment after
-				// it is selected, and a failed offer is retried after a pause; the
-				// stream then starts on its own, so the resume stands meanwhile.
-				if !requesting && !(s.StreamingAvailable() && awaitingSharedCopy(client.Snapshot(), item.Media.Fingerprint)) {
-					return errors.New("locate a local copy or ask someone to offer the selected item")
-				}
-			}
-		}
-		if !paused && source == "" && client.Snapshot().Playlist.Selected < 0 {
-			return errors.New("select an item before playing")
-		}
-		if !paused && source != "" {
-			if err := s.reopenMediaAtRoomClock(source, paused); err != nil {
-				return err
-			}
-			loadedClient, loadedPlayer, loadedErr := s.playerWithMedia()
-			if loadedErr != nil {
-				// A newer load took over and has not reached the player yet;
-				// it takes the room's state when it finishes.
-				return publishPaused(client, paused)
-			}
-			client, mediaPlayer = loadedClient, loadedPlayer
-		} else {
+		if paused {
 			return publishPaused(client, paused)
 		}
+		shown, err := s.showRoomMedia(client)
+		if err != nil {
+			return err
+		}
+		if !shown {
+			return errors.New("select an item before playing")
+		}
+		loadedClient, loadedPlayer, loadedErr := s.playerWithMedia()
+		if loadedErr != nil {
+			// The media is still on its way, such as a friend's stream
+			// starting, or a newer load took over; it takes the room's
+			// state when it opens.
+			return publishPaused(client, paused)
+		}
+		client, mediaPlayer = loadedClient, loadedPlayer
 	}
 	if s.queueTransitionPause(paused) {
 		// Opening a wheel-selected item is a multi-command operation. Publishing
@@ -164,7 +142,7 @@ func (s *Service) setPaused(paused, deferrable bool) error {
 	defer cancel()
 	s.syncApplyMu.Lock()
 	defer s.syncApplyMu.Unlock()
-	mediaPlayer = &trackedPlayer{Player: mediaPlayer, service: s}
+	mediaPlayer = s.tracked(mediaPlayer)
 	if err := mediaPlayer.SetPaused(ctx, paused); err != nil {
 		return err
 	}
@@ -201,15 +179,13 @@ func (s *Service) deferResume() bool {
 	if !ok || !snapshot.Playback.Paused {
 		return false
 	}
-	source := item.URL
-	if source == "" && item.Media != nil {
-		source = s.localSource(item.Media.Fingerprint)
+	if s.itemSource(item).location == "" {
+		// A friend's stream starts on its own; the room resumes meanwhile.
+		return false
 	}
 	s.mu.Lock()
 	sessionCtx := s.sessionCtx
-	// Only a player that is open loads a selection on its own; with none,
-	// SetPaused opens it and resumes once the media is loaded.
-	if source == "" || sessionCtx == nil || s.player == nil || s.playerDismissed {
+	if sessionCtx == nil || s.playerDismissed {
 		s.mu.Unlock()
 		return false
 	}
@@ -228,7 +204,15 @@ func (s *Service) deferResume() bool {
 		return true
 	}
 	s.pendingResume = &pendingResume{itemID: item.ID, revision: snapshot.Playback.Revision}
+	open := s.player != nil
 	s.mu.Unlock()
+	if !open {
+		// Play opens the player: it returns once the item shows, whichever
+		// load shows it.
+		s.applySelectedPlaylist(sessionCtx, client)
+		s.awaitLoad()
+		return true
+	}
 	// The selection's own event normally starts the load; this starts it
 	// when nothing else will, such as after an earlier load failed. A load
 	// of the item already under way is left to finish.
@@ -341,21 +325,11 @@ func publishPaused(client *faroclient.Client, paused bool) error {
 	})
 }
 
-// sourceForPlayback resolves only the room's current queue selection. Explicit
-// media opened outside the queue is tracked separately by manualSource.
-func (s *Service) sourceForPlayback(client *faroclient.Client) string {
-	item, ok := selectedPlaylistItem(client.Snapshot().Playlist)
-	if !ok {
-		return ""
-	}
-	if item.URL != "" {
-		return item.URL
-	}
+// streamGateway returns where a friend's stream of a queue item plays from,
+// once it is under way.
+func (s *Service) streamGateway(item protocol.PlaylistItem) string {
 	if item.Media == nil {
 		return ""
-	}
-	if source := s.localSource(item.Media.Fingerprint); source != "" {
-		return source
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -403,7 +377,7 @@ func (s *Service) Seek(seconds float64) error {
 	defer cancel()
 	s.syncApplyMu.Lock()
 	defer s.syncApplyMu.Unlock()
-	mediaPlayer = &trackedPlayer{Player: mediaPlayer, service: s}
+	mediaPlayer = s.tracked(mediaPlayer)
 	if err := mediaPlayer.Seek(ctx, seconds); err != nil {
 		return err
 	}
@@ -437,7 +411,7 @@ func (s *Service) SetRate(rate float64) error {
 	defer cancel()
 	s.syncApplyMu.Lock()
 	defer s.syncApplyMu.Unlock()
-	mediaPlayer = &trackedPlayer{Player: mediaPlayer, service: s}
+	mediaPlayer = s.tracked(mediaPlayer)
 	if err := mediaPlayer.SetRate(ctx, rate); err != nil {
 		return err
 	}

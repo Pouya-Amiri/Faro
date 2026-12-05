@@ -511,12 +511,14 @@ func (s *Service) reconcilePlaylistStreams(ctx context.Context, client *faroclie
 		return
 	}
 	snapshot := client.Snapshot()
-	selectedItemID, fingerprint := "", ""
+	selectedItemID, fingerprint, playsHere := "", "", false
 	if item, ok := selectedPlaylistItem(snapshot.Playlist); ok {
 		selectedItemID = item.ID
 		if item.Media != nil {
 			fingerprint = item.Media.Fingerprint
 		}
+		// A copy or a substitute plays the item here: no stream is needed.
+		playsHere = s.itemSource(item).location != ""
 	}
 	s.mu.RLock()
 	if s.client != client {
@@ -524,7 +526,7 @@ func (s *Service) reconcilePlaylistStreams(ctx context.Context, client *faroclie
 		return
 	}
 	stream, dismissed, suppressed := s.stream, s.playerDismissed, s.streamSuppressedItem
-	obsolete := stream != nil && stream.itemID != "" && (stream.itemID != selectedItemID || stream.media.Fingerprint != fingerprint)
+	obsolete := stream != nil && stream.itemID != "" && (stream.itemID != selectedItemID || stream.media.Fingerprint != fingerprint || playsHere)
 	s.mu.RUnlock()
 
 	if err := s.withdrawMissingOffer(client, snapshot.Playlist.Items); err != nil {
@@ -552,7 +554,7 @@ func (s *Service) reconcilePlaylistStreams(ctx context.Context, client *faroclie
 	}
 	// Closing the player suppresses automatic playback, but not the cleanup
 	// above: a removed queue item must not keep its transfer alive.
-	if dismissed || fingerprint == "" || suppressed != "" && suppressed == selectedItemID || s.localSource(fingerprint) != "" {
+	if dismissed || fingerprint == "" || suppressed != "" && suppressed == selectedItemID || playsHere {
 		return
 	}
 	if offer, ok := s.offerOrRetry(client, snapshot, fingerprint); ok {

@@ -244,17 +244,28 @@ func (d *Desktop) LocatePlaylistItem(itemID, source string) error {
 	return d.service.LocatePlaylistItem(itemID, source)
 }
 
-// ForcePlaylistItemFile plays a file that is not the queue item's own for
-// it, on this device only.
-func (d *Desktop) ForcePlaylistItemFile(itemID, source string) error {
-	return d.service.ForcePlaylistItemFile(itemID, source)
+// SetSubstitute plays a file that is not the queue item's own for this
+// user, such as another release of the same film.
+func (d *Desktop) SetSubstitute(itemID, source string) error {
+	return d.service.SetSubstitute(itemID, source)
 }
 
-func (d *Desktop) StopForcingPlaylistItemFile(itemID string) error {
-	return d.service.StopForcingPlaylistItemFile(itemID)
+// RemoveSubstitute goes back to the queue item's own file.
+func (d *Desktop) RemoveSubstitute(itemID string) error { return d.service.RemoveSubstitute(itemID) }
+
+// SetSubstituteTiming lines a substitute's timeline up with its item's.
+func (d *Desktop) SetSubstituteTiming(itemID string, timing app.SubstituteTiming) error {
+	return d.service.SetSubstituteTiming(itemID, timing)
 }
 
-func (d *Desktop) ForcedPlaylistFiles() map[string]string { return d.service.ForcedPlaylistFiles() }
+// Substitutes describes the substitutes in effect, by queue item ID.
+func (d *Desktop) Substitutes() map[string]app.SubstituteInfo { return d.service.Substitutes() }
+
+// OpenPlayer opens the player on what the room shows, where it is.
+func (d *Desktop) OpenPlayer() error { return d.service.OpenPlayer() }
+
+// PlayerOpen reports whether the media player is open.
+func (d *Desktop) PlayerOpen() bool { return d.service.PlayerOpen() }
 
 func (d *Desktop) OfferPlaylistStream(itemID string) error {
 	return d.service.OfferPlaylistStream(itemID)
