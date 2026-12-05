@@ -1468,26 +1468,6 @@ func (s *Service) PlaylistAvailability() map[string]bool {
 	return result
 }
 
-func (s *Service) PlaylistExportLines() ([]string, error) {
-	client, err := s.connected()
-	if err != nil {
-		return nil, err
-	}
-	items := client.Snapshot().Playlist.Items
-	lines := make([]string, 0, len(items))
-	for _, item := range items {
-		source := item.URL
-		if source == "" && item.Media != nil {
-			source = s.localSource(item.Media.Fingerprint)
-		}
-		if source == "" {
-			source = item.Label
-		}
-		lines = append(lines, source)
-	}
-	return lines, nil
-}
-
 // IndexMediaDirectory identifies the media files in directory so queue items
 // they match play locally. Indexing in a room stops when the room is left.
 func (s *Service) IndexMediaDirectory(directory string) (int, error) {

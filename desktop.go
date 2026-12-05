@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -334,64 +333,42 @@ func (d *Desktop) ChooseMediaDirectory() (string, error) {
 	}).PromptForSingleSelection()
 }
 
-func (d *Desktop) LoadPlaylistFile() ([]string, error) {
+// LoadPlaylistFile reads a queue file the user chooses. It returns no
+// items when the user cancels.
+func (d *Desktop) LoadPlaylistFile() ([]app.PlaylistInput, error) {
 	path, err := d.app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:  "Load playlist",
+		Title:  "Load Queue",
 		Window: d.window,
 		Filters: []application.FileFilter{
-			{DisplayName: "Playlist files", Pattern: "*.m3u;*.m3u8;*.txt"},
+			{DisplayName: "Playlists", Pattern: "*.m3u;*.m3u8;*.txt"},
 			{DisplayName: "All files", Pattern: "*"},
 		},
 	}).PromptForSingleSelection()
 	if err != nil || path == "" {
 		return nil, err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() > 1024*1024 {
-		return nil, errors.New("playlist file exceeds the 1 MiB limit")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	lines := make([]string, 0)
-	for _, line := range strings.Split(strings.TrimPrefix(string(raw), "\ufeff"), "\n") {
-		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if !strings.Contains(line, "://") && !filepath.IsAbs(line) {
-			line = filepath.Join(filepath.Dir(path), line)
-		}
-		lines = append(lines, line)
-		if len(lines) > 500 {
-			return nil, errors.New("playlist file exceeds the 500-item limit")
-		}
-	}
-	return lines, nil
+	return app.ReadPlaylistFile(path)
 }
 
+// SavePlaylistFile saves the queue to a file the user chooses and returns
+// its path, or "" when the user cancels.
 func (d *Desktop) SavePlaylistFile() (string, error) {
-	lines, err := d.service.PlaylistExportLines()
+	data, err := d.service.PlaylistFile()
 	if err != nil {
 		return "", err
 	}
 	path, err := d.app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
-		Title:    "Save playlist",
+		Title:    "Save Queue",
 		Window:   d.window,
-		Filename: "faro-playlist.m3u8",
+		Filename: "faro-queue.m3u8",
 		Filters: []application.FileFilter{
 			{DisplayName: "M3U8 playlist", Pattern: "*.m3u8"},
-			{DisplayName: "Text file", Pattern: "*.txt"},
 		},
 	}).PromptForSingleSelection()
 	if err != nil || path == "" {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte("#EXTM3U\n"+strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return "", err
 	}
 	return path, nil

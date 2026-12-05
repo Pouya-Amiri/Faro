@@ -964,7 +964,7 @@ function render() {
   const media = me?.media || snapshot.participants.find((person) => person.media)?.media;
   // Position and speed are not shared in a live broadcast; only play/pause.
   const live = Boolean(media?.live);
-  for (const id of ["pause", "position", "back-ten", "forward-ten", "add-file", "empty-add-file", "add-stream-btn", "add-playlist", "shuffle-playlist", "shuffle-all", "load-playlist-file", "save-playlist-file", "clear-playlist", "spin-wheel", "wheel-spin-again", "previous-media", "next-media"]) setDisabled(id, !allowed);
+  for (const id of ["pause", "position", "back-ten", "forward-ten", "add-file", "empty-add-file", "add-stream-btn", "add-playlist", "shuffle-playlist", "shuffle-all", "load-playlist-file", "clear-playlist", "spin-wheel", "wheel-spin-again", "previous-media", "next-media"]) setDisabled(id, !allowed);
   setDisabled("add-playlist", !allowed || addingPlaylistURL);
   if (live) for (const id of ["back-ten", "forward-ten"]) setDisabled(id, true);
 
@@ -2407,14 +2407,30 @@ function playlistSourceLabel(source) {
   }
 }
 
+// Loads a saved queue, or another program's playlist. A queue that already
+// has items keeps them unless the user chooses to replace them.
 async function loadPlaylistFromFile() {
   closePopovers();
   try {
-    const sources = await invoke("LoadPlaylistFile");
-    if (!sources?.length) return;
-    const inputs = sources.map((source) => ({ id: "", label: playlistSourceLabel(source), source, url: "", media: null }));
-    await updatePlaylist(inputs);
-    showToast(`Loaded ${inputs.length} queue item${inputs.length === 1 ? "" : "s"}`);
+    const inputs = await invoke("LoadPlaylistFile");
+    if (!inputs?.length || !snapshot) return;
+    for (const input of inputs) {
+      if (!input.label) input.label = playlistSourceLabel(input.source || input.url || "");
+    }
+    const count = `${inputs.length} item${inputs.length === 1 ? "" : "s"}`;
+    if (snapshot.playlist.items.length) {
+      const answer = await askChoice("Load queue",
+        `Add the ${count} to the end of the queue, or replace the ${snapshot.playlist.items.length} already in it?`,
+        { acceptLabel: "Add to End", cancelLabel: "Replace Queue", danger: false });
+      if (answer === "accept") {
+        await appendToPlaylist(inputs);
+        showToast(`Added ${count} to the queue`);
+        return;
+      }
+      if (answer !== "cancel") return;
+    }
+    await updatePlaylist(inputs, { basedOnScreen: true });
+    showToast(`Loaded ${count}`);
   } catch (error) { showError(error); }
 }
 
@@ -3042,7 +3058,7 @@ $("playlist-more").onclick = (event) => { event.stopPropagation(); togglePopover
 $("save-playlist").onclick = () => { closePopovers(); copyText(snapshot.playlist.items.map((item) => item.url || item.label).join("\n"), "Playlist copied as text"); };
 $("shuffle-all").onclick = () => { closePopovers(); updatePlaylist(shuffled(playlistInputs()), { basedOnScreen: true }).catch(showError); };
 $("load-playlist-file").onclick = () => loadPlaylistFromFile();
-$("save-playlist-file").onclick = async () => { closePopovers(); try { const path = await invoke("SavePlaylistFile"); if (path) showToast("Playlist saved"); } catch (error) { showError(error); } };
+$("save-playlist-file").onclick = async () => { closePopovers(); try { const path = await invoke("SavePlaylistFile"); if (path) showToast("Queue saved"); } catch (error) { showError(error); } };
 $("spin-wheel").onclick = () => { closePopovers(); openWheelWindow(); };
 $("wheel-dialog").addEventListener("cancel", () => {
   if (activeWheel) dismissedWheelID = activeWheel.id;
@@ -4172,7 +4188,7 @@ document.addEventListener("contextmenu", (event) => {
       menuButton("Shuffle upcoming", act(() => $("shuffle-playlist").click()), { disabled: !allowed || count < 2 }),
       menuButton("Shuffle entire queue", act(() => $("shuffle-all").click()), { disabled: !allowed || count < 2 }),
       menuSeparator(),
-      menuButton("Load playlist file…", act(loadPlaylistFromFile), { disabled: !allowed }),
+      menuButton("Load queue from file…", act(loadPlaylistFromFile), { disabled: !allowed }),
       menuButton("Save queue to file…", act(() => $("save-playlist-file").click()), { disabled: !count }),
       menuButton("Copy queue as text", act(() => $("save-playlist").click()), { disabled: !count }),
       menuSeparator(),
