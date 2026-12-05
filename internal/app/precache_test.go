@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -295,5 +296,40 @@ func TestCancelledPrecacheLeavesNothing(t *testing.T) {
 	waitFor(t, "the cancelled precache is still listed", func() bool { _, ok := s.PrecacheStatuses()[itemID]; return !ok })
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("a cancelled precache left files: %v", entries)
+	}
+}
+
+// Concurrent saves of the index must leave the latest entries on disk:
+// each save snapshots the entries in its turn, so an older snapshot is
+// never written after a newer one.
+func TestConcurrentPrecacheIndexSavesKeepLatestEntries(t *testing.T) {
+	s := New(context.Background(), nil)
+	dir := t.TempDir()
+	usePrecacheDir(s, dir)
+	s.loadPrecache()
+	var wait sync.WaitGroup
+	for index := range 32 {
+		wait.Go(func() {
+			s.precacheMu.Lock()
+			s.precacheEntries[filePrecacheKey(strings.Repeat("f", index+1))] = &precacheEntry{Kind: "file", File: "x", Created: time.Now()}
+			s.precacheMu.Unlock()
+			s.savePrecacheIndex()
+		})
+	}
+	wait.Wait()
+	raw, err := os.ReadFile(filepath.Join(dir, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored map[string]*precacheEntry
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 32 {
+		t.Fatalf("index holds %d entries, want 32", len(stored))
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary files left behind: %v", leftovers)
 	}
 }

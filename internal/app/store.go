@@ -57,12 +57,5 @@ func updateState[T any](s *Service, name string, change func(*T)) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
-		return err
-	}
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, path)
+	return writeFileAtomically(path, data)
 }

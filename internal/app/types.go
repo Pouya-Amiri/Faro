@@ -282,6 +282,7 @@ type Service struct {
 	// held while taking mu.
 	precacheOnce    sync.Once
 	precacheMu      sync.Mutex
+	precacheSaveMu  sync.Mutex // serializes writing the index
 	precacheDir     string
 	precacheEntries map[string]*precacheEntry
 	precacheJobs    map[string]*precacheJob

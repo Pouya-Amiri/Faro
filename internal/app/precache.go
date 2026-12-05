@@ -180,22 +180,51 @@ func sweepPrecacheDir(dir string, kept map[string]bool) {
 	})
 }
 
+// savePrecacheIndex writes the index of finished copies. Saves are
+// serialized and each one takes its snapshot while holding the turn, so the
+// last file written always describes the latest entries; an older snapshot
+// can never replace a newer one. A failed save is logged: the copies stay
+// usable until Faro quits, but would be forgotten by the next run.
 func (s *Service) savePrecacheIndex() {
+	s.precacheSaveMu.Lock()
+	defer s.precacheSaveMu.Unlock()
 	s.precacheMu.Lock()
 	dir := s.precacheDir
 	raw, err := json.MarshalIndent(s.precacheEntries, "", "  ")
 	s.precacheMu.Unlock()
+	if err == nil {
+		err = writeFileAtomically(filepath.Join(dir, "index.json"), raw)
+	}
 	if err != nil {
-		return
+		s.log("precache: could not save the index: %v", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
+}
+
+// writeFileAtomically replaces path with data through a temporary file of
+// its own, so a reader never sees a partly written file.
+func writeFileAtomically(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
 	}
-	temporary := filepath.Join(dir, "index.json.tmp")
-	if err := os.WriteFile(temporary, raw, 0o600); err != nil {
-		return
+	temporary, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
 	}
-	_ = os.Rename(temporary, filepath.Join(dir, "index.json"))
+	name := temporary.Name()
+	_, err = temporary.Write(data)
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(name, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(name, path)
+	}
+	if err != nil {
+		_ = os.Remove(name)
+	}
+	return err
 }
 
 // precacheKeyFor names what precaching item saves, or "" if it cannot be
@@ -404,6 +433,12 @@ func (s *Service) forgetPrecachedSource(fingerprint, path string) {
 func (s *Service) finishPrecache(job *precacheJob, entry *precacheEntry, err error) {
 	s.precacheMu.Lock()
 	dir := s.precacheDir
+	s.precacheMu.Unlock()
+	// A finished file is a local copy before anyone can see it is done.
+	if entry != nil && entry.Kind == "file" {
+		s.rememberSource(entry.Fingerprint, filepath.Join(dir, entry.File))
+	}
+	s.precacheMu.Lock()
 	if s.precacheJobs[job.key] == job {
 		if entry != nil {
 			delete(s.precacheJobs, job.key)
@@ -418,9 +453,6 @@ func (s *Service) finishPrecache(job *precacheJob, entry *precacheEntry, err err
 	job.cancel()
 	switch {
 	case entry != nil:
-		if entry.Kind == "file" {
-			s.rememberSource(entry.Fingerprint, filepath.Join(dir, entry.File))
-		}
 		s.savePrecacheIndex()
 		s.log("precache: saved %s", job.key)
 	case err != nil:
@@ -721,13 +753,22 @@ func (s *Service) precacheAttempt(ctx context.Context, job *precacheJob, media p
 	s.precacheMu.Unlock()
 	defer func() {
 		s.precacheMu.Lock()
-		requestID := job.requestID
-		job.offerID, job.requestID, job.grants, job.attemptCancel = "", "", nil, nil
+		requestID := ""
+		if job.grants == grants {
+			requestID = job.requestID
+			disarmPrecacheAttemptLocked(job)
+		}
 		s.precacheMu.Unlock()
 		if requestID != "" {
 			_ = client.RevokeStream(protocol.MediaStreamRevoke{RequestID: requestID, Reason: "viewer finished precaching"})
 		}
 	}()
+	// A stream for playing the file may have started since it was looked
+	// for; its yield found nothing to give up, so this attempt gives way.
+	if s.streamingFingerprint(media.Fingerprint) {
+		viewer.Close()
+		return 0, errPrecacheWaiting
+	}
 	accepted, err := client.RequestStream(protocol.MediaStreamRequest{OfferID: offer.ID, ClientPublicKey: viewer.PublicKey()})
 	if err != nil {
 		viewer.Close()
@@ -821,6 +862,11 @@ func (s *Service) routePrecacheGrant(grant protocol.MediaStreamGranted) bool {
 	return false
 }
 
+// disarmPrecacheAttemptLocked stops job's attempt from claiming grants.
+func disarmPrecacheAttemptLocked(job *precacheJob) {
+	job.offerID, job.requestID, job.grants, job.attemptCancel = "", "", nil, nil
+}
+
 // routePrecacheRevoked ends the attempt of a precache whose grant ended.
 func (s *Service) routePrecacheRevoked(revoked protocol.MediaStreamRevoked) bool {
 	s.precacheMu.Lock()
@@ -846,8 +892,11 @@ func (s *Service) yieldPrecache(client *faroclient.Client, fingerprint string) {
 	requestID := ""
 	if job != nil && job.attemptCancel != nil {
 		requestID = job.requestID
-		job.requestID = ""
 		job.attemptCancel()
+		// Disarmed at once, not when the attempt winds down: the stream's
+		// own grant is for the same offer and must not be taken for this
+		// precache's in the meantime.
+		disarmPrecacheAttemptLocked(job)
 	}
 	s.precacheMu.Unlock()
 	if requestID != "" {
