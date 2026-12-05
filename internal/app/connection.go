@@ -446,20 +446,7 @@ func (s *Service) reconnect(ctx context.Context, failed *faroclient.Client) {
 			s.rememberOwnerToken(parsed, welcome.OwnerToken)
 		}
 		if mediaPlayer != nil && !streamInterrupted {
-			stateCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			state, stateErr := mediaPlayer.State(stateCtx)
-			cancel()
-			if stateErr == nil && state.Source != "" {
-				s.mu.RLock()
-				source, gen := s.currentSource, s.mediaGen
-				s.mu.RUnlock()
-				if source == "" {
-					source = state.Source
-				}
-				if media, identityErr := s.identifyAndRemember(source, state.Title, state.DurationSeconds); identityErr == nil {
-					_ = s.publishMedia(client, gen, media)
-				}
-			}
+			s.republishMedia(client)
 		}
 		s.emitConnection("connected", attempt, "connection restored")
 		if streamInterrupted {
@@ -470,6 +457,23 @@ func (s *Service) reconnect(ctx context.Context, failed *faroclient.Client) {
 		go s.applySelectedPlaylist(ctx, client)
 		go s.reconcilePlaylistStreams(ctx, client)
 		return
+	}
+}
+
+// republishMedia announces what the player shows through a new connection.
+// The server's record of this participant starts empty after a reconnect,
+// so the media committed before the connection dropped is announced again,
+// exactly as it was: the queue item's identity, not whatever the file on
+// disk would identify as.
+func (s *Service) republishMedia(client *faroclient.Client) {
+	s.mu.RLock()
+	gen, last := s.mediaGen, s.published
+	s.mu.RUnlock()
+	if last.media == nil || last.gen != gen {
+		return
+	}
+	if err := s.publishMedia(client, gen, last.media); err != nil {
+		s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "media_publish", Message: err.Error()}})
 	}
 }
 

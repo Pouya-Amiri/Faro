@@ -150,7 +150,7 @@ func (s *Service) publishMedia(client *faroclient.Client, gen uint64, media *pro
 	defer s.mediaPublishMu.Unlock()
 	s.mu.RLock()
 	current := s.client == client && s.mediaGen == gen
-	repeated := s.published.gen == gen && sameMedia(s.published.media, media)
+	repeated := s.published.client == client && s.published.gen == gen && sameMedia(s.published.media, media)
 	s.mu.RUnlock()
 	if !current || repeated {
 		return nil
@@ -160,7 +160,7 @@ func (s *Service) publishMedia(client *faroclient.Client, gen uint64, media *pro
 	}
 	s.mu.Lock()
 	if s.mediaGen == gen {
-		s.published = publishedMedia{gen: gen, media: cloneStreamMedia(media)}
+		s.published = publishedMedia{client: client, gen: gen, media: cloneStreamMedia(media)}
 	}
 	s.mu.Unlock()
 	return nil

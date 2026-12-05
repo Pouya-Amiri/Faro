@@ -11,11 +11,15 @@ import (
 	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
-// publishedMedia is the media last announced to the room and the media
-// generation it described.
+// publishedMedia is the media last announced to the room, the media
+// generation it described and the connection it was announced through. A
+// new connection is a new participant record on the server, which starts
+// without media, so what an older connection announced is not repeated
+// knowledge.
 type publishedMedia struct {
-	gen   uint64
-	media *protocol.Media
+	client *faroclient.Client
+	gen    uint64
+	media  *protocol.Media
 }
 
 // liveProbe recognizes a live stream that its URL does not announce as one:

@@ -1930,3 +1930,64 @@ func openThroughQueue(t *testing.T, service *Service, path string) error {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// After a reconnect the server's record of the participant starts without
+// media, so the media the player shows is announced again through the new
+// connection, as the queue item it was published as.
+func TestReconnectRepublishesCommittedMedia(t *testing.T) {
+	t.Setenv("FARO_TLS_DIR", t.TempDir())
+	host, viewer := New(context.Background(), nil), New(context.Background(), nil)
+	status, err := host.StartServer(ServerRequest{Mode: "advanced", ListenAddress: "127.0.0.1:0", PublicHost: "localhost", Room: "movie", DisableStreaming: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.Shutdown)
+	t.Cleanup(viewer.Shutdown)
+	host.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
+	viewer.startPlayer = func(context.Context, ConnectionRequest) (player.Player, error) { return newLifecyclePlayer(), nil }
+	for _, service := range []*Service{host, viewer} {
+		if err := service.Connect(ConnectionRequest{Invite: status.LocalInvite, Name: "Person", Player: "mpv"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "movie.mkv")
+	if err := os.WriteFile(path, []byte(strings.Repeat("local-media-", 1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := viewer.IndexMediaDirectory(filepath.Dir(path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SetPlaylist([]PlaylistInput{{Label: "Movie", Source: path}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	viewerMedia := func() *protocol.Media {
+		snapshot, err := host.Snapshot()
+		if err != nil {
+			return nil
+		}
+		for _, person := range snapshot.Participants {
+			if person.ID != snapshot.SelfID {
+				return person.Media
+			}
+		}
+		return nil
+	}
+	waitFor(t, "the viewer never announced its media", func() bool { return viewerMedia() != nil })
+	announced := *viewerMedia()
+	viewer.mu.RLock()
+	failed := viewer.client
+	viewer.mu.RUnlock()
+	_ = failed.Close()
+	waitFor(t, "the viewer did not reconnect", func() bool {
+		viewer.mu.RLock()
+		defer viewer.mu.RUnlock()
+		return viewer.client != nil && viewer.client != failed
+	})
+	waitFor(t, "the viewer's media was not announced again after reconnecting", func() bool {
+		media := viewerMedia()
+		return media != nil && *media == announced
+	})
+}
