@@ -497,6 +497,10 @@ func (h *hub) selectPlaylist(p *participant, request protocol.PlaylistSelect) er
 		h.mu.Unlock()
 		return invalid("forbidden", "this participant cannot select playlist items")
 	}
+	if request.PlaybackRevision != nil && *request.PlaybackRevision != r.playback.Revision {
+		h.mu.Unlock()
+		return invalid(protocol.ErrorPlaybackConflict, "playback changed meanwhile")
+	}
 	if request.ItemID != "" {
 		index = slices.IndexFunc(r.playlist.Items, func(item protocol.PlaylistItem) bool { return item.ID == request.ItemID })
 		if index < 0 {

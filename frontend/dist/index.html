@@ -780,6 +780,18 @@
                     </div>
                   </div>
 
+                  <div class="form-group">
+                    <label for="end-of-file" class="form-label">When a File Ends</label>
+                    <select id="end-of-file" class="form-select">
+                      <option value="stop">Stop</option>
+                      <option value="pause">Pause on the last frame</option>
+                      <option value="next">Play the next queue item</option>
+                      <option value="replay">Play it again</option>
+                      <option value="close">Close the player</option>
+                    </select>
+                    <small class="form-hint">Pausing and playing next or again apply to the whole room, when you control playback. VLC and IINA stop instead of staying on the last frame.</small>
+                  </div>
+
                   <label class="checkbox-row" for="pause-on-leave">
                     <input id="pause-on-leave" class="form-checkbox" type="checkbox" />
                     <span class="checkbox-content">
@@ -1137,6 +1149,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=37"></script>
+    <script type="module" src="/app.js?v=38"></script>
   </body>
 </html>

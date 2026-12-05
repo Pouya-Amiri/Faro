@@ -85,6 +85,9 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	if preferences := request.Preferences; preferences != nil {
 		s.sponsorBlock, s.autoOffer = preferences.SponsorBlock, preferences.AutoOffer
 		s.streamCache = cacheOptions(preferences.StreamCacheLimit)
+		if preferences.EndOfFile.valid() {
+			s.endOfFile = preferences.EndOfFile
+		}
 		if height := validHeight(preferences.YouTubeMaxHeight); height >= 0 {
 			s.youtubeMaxHeight = height
 		}
@@ -295,7 +298,13 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 	if mediaPlayer != nil {
 		// The user's own change wins: it is published once the player's
 		// next event delivers it, and the room is followed again after.
-		if state, err := s.tracked(mediaPlayer).State(applyCtx); err == nil && s.unobservedLocalChange(state) {
+		state, err := s.tracked(mediaPlayer).State(applyCtx)
+		if err == nil && s.unobservedLocalChange(state) {
+			return nil
+		}
+		if err == nil && pastTheEnd(state, playback) {
+			// The player waits on the last frame; there is nothing past it
+			// to follow.
 			return nil
 		}
 	}
@@ -624,7 +633,9 @@ func (s *Service) startPlayerFor(client *faroclient.Client, sessionCtx context.C
 	s.lastPlayer = player.State{}
 	s.lastRemoteRevision = 0
 	s.expectedPause, s.expectedSeek, s.expectedRate = nil, nil, nil
+	s.endHeld = false
 	s.mu.Unlock()
+	go s.applyEndHold(started)
 	go s.consumePlayer(playerCtx, started)
 	go s.showPlayerQueue(client.Snapshot().Playlist)
 	s.sink(Event{Kind: "player", Player: &PlayerStatus{Open: true}})

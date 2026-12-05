@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Pouya-Amiri/Faro/internal/player"
 )
 
 func TestLaunchArgumentsTargetTheLuaCliInterface(t *testing.T) {
@@ -295,5 +297,23 @@ func TestStatusReportsTheCurrentInput(t *testing.T) {
 	}
 	if source := sourceOfMRL("http://127.0.0.1:1234/token/Movie.mkv"); source != "http://127.0.0.1:1234/token/Movie.mkv" {
 		t.Fatalf("a network MRL changed to %q", source)
+	}
+}
+
+func TestPlayingToTheEndIsToldFromStopping(t *testing.T) {
+	playing := player.State{Source: "/film.mkv", PositionSeconds: 5999, DurationSeconds: 6000}
+	stopped := player.State{Source: "/film.mkv", Paused: true, PositionSeconds: 6000, DurationSeconds: 6000}
+	if !playedToTheEnd(playing, stopped) || !playedToTheEnd(playing, player.State{}) {
+		t.Fatal("playing to the end was not recognized")
+	}
+	early := playing
+	early.PositionSeconds = 1200
+	if playedToTheEnd(early, player.State{}) {
+		t.Fatal("stopping early was taken for the end")
+	}
+	paused := playing
+	paused.Paused = true
+	if playedToTheEnd(paused, stopped) {
+		t.Fatal("a paused player was taken to have played to the end")
 	}
 }

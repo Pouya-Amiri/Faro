@@ -393,6 +393,10 @@ type PlaylistSelect struct {
 	// ItemID, when set, selects that item wherever it is now; Index is then
 	// only a fallback for servers that predate it.
 	ItemID string `json:"itemId,omitempty"`
+	// PlaybackRevision, when set, is the playback revision the selection
+	// was decided on, such as moving on when an item ended. The server
+	// rejects it with ErrorPlaybackConflict once playback changed since.
+	PlaybackRevision *uint64 `json:"playbackRevision,omitempty"`
 }
 
 // Error codes for commands based on a queue or playback that has since

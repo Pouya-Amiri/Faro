@@ -269,6 +269,12 @@ func (d *Desktop) PlayPlaylistItem(index int, itemID string) error {
 // OpenPlayer opens the player on what the room shows, where it is.
 func (d *Desktop) OpenPlayer() error { return d.service.OpenPlayer() }
 
+// SetEndOfFile chooses what happens when the media plays to its end:
+// "stop", "pause", "next", "replay" or "close".
+func (d *Desktop) SetEndOfFile(action string) error {
+	return d.service.SetEndOfFile(app.EndOfFile(action))
+}
+
 // PlayerOpen reports whether the media player is open.
 func (d *Desktop) PlayerOpen() bool { return d.service.PlayerOpen() }
 

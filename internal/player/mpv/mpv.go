@@ -94,9 +94,11 @@ type MPV struct {
 	stateMu       sync.RWMutex
 	state         player.State
 	onPlaceholder bool
-	events        *player.EventQueue
-	done          chan struct{}
-	once          sync.Once
+	// endReported is set once the end of the loaded media was reported.
+	endReported bool
+	events      *player.EventQueue
+	done        chan struct{}
+	once        sync.Once
 }
 
 // write is one line for the control channel; writeLoop owns all writes.
@@ -175,7 +177,7 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 	instance.profile = cfg.Profile
 	go instance.readLoop()
 	go instance.waitLoop(processDone, output)
-	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active"} {
+	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active", "eof-reached"} {
 		if err := instance.command(ctx, []any{"observe_property", instance.requestID.Add(1), property}, nil); err != nil {
 			instance.Close()
 			return nil, fmt.Errorf("observe mpv property %s: %w", property, err)
@@ -589,8 +591,16 @@ func (m *MPV) handleEvent(message response) {
 	case "property-change":
 		m.applyProperty(message.Name, message.Data)
 	case "file-loaded":
+		m.stateMu.Lock()
+		m.endReported = false
+		m.stateMu.Unlock()
 		m.completeLoad(nil)
 	case "end-file":
+		if message.Reason == "eof" {
+			// The media played to its end and is unloaded next.
+			m.reportEnd()
+			return
+		}
 		if message.Reason != "error" {
 			return
 		}
@@ -615,6 +625,37 @@ func (m *MPV) applyProperty(name string, raw any) {
 		kind = player.EventMedia
 	}
 	m.emit(player.Event{Kind: kind, State: state})
+	if name == "eof-reached" && state.Ended {
+		// The media is held on its last frame (see HoldAtEnd).
+		m.reportEnd()
+	}
+}
+
+// reportEnd emits EventEnded once for the media loaded: mpv both reaches
+// the end of a file it holds and, without holding, ends the file.
+func (m *MPV) reportEnd() {
+	m.stateMu.Lock()
+	if m.endReported || m.onPlaceholder || m.state.Source == "" {
+		m.stateMu.Unlock()
+		return
+	}
+	m.endReported = true
+	state := m.visibleStateLocked()
+	m.stateMu.Unlock()
+	m.emit(player.Event{Kind: player.EventEnded, State: state})
+}
+
+// HoldAtEnd keeps media on its last frame, paused, when it ends: mpv's
+// keep-open. IINA, which moves on to its placeholder instead, cannot.
+func (m *MPV) HoldAtEnd(ctx context.Context, hold bool) error {
+	if m.profile == ProfileIINA {
+		return errors.New("IINA cannot stay on the last frame")
+	}
+	value := "no"
+	if hold {
+		value = "yes"
+	}
+	return m.command(ctx, []any{"set_property", "keep-open", value}, nil)
 }
 
 func (m *MPV) updateProperty(name string, raw any) player.State {
@@ -663,7 +704,14 @@ func (m *MPV) updateProperty(name string, raw any) player.State {
 		if json.Unmarshal(data, &idle) == nil && idle {
 			m.state.Source, m.state.Title, m.state.Chapters = "", "", nil
 			m.state.PositionSeconds, m.state.DurationSeconds = 0, 0
-			m.state.Buffering = false
+			m.state.Buffering, m.state.Ended = false, false
+		}
+	case "eof-reached":
+		m.state.Ended = false
+		_ = json.Unmarshal(data, &m.state.Ended)
+		if !m.state.Ended {
+			// Seeking back from the end makes a later end news again.
+			m.endReported = false
 		}
 	}
 	if name == "path" {

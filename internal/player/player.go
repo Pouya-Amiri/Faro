@@ -31,6 +31,9 @@ type State struct {
 	Source          string
 	Chapters        []Chapter
 	ObservedAt      time.Time
+	// Ended is set while the media is held on its last frame after it
+	// played to its end (see EndHolder).
+	Ended bool
 }
 
 type EventKind string
@@ -44,6 +47,10 @@ const (
 	// EventFailed reports that media which had loaded failed during
 	// playback; Err explains why.
 	EventFailed EventKind = "failed"
+	// EventEnded reports that the media played to its end. A player that
+	// holds the end (see EndHolder) keeps showing its last frame, paused;
+	// others unload the media next, as for EventMedia with no source.
+	EventEnded  EventKind = "ended"
 	EventClosed EventKind = "closed"
 )
 
@@ -77,6 +84,12 @@ type Player interface {
 	Open(context.Context, string) error
 	Events() <-chan Event
 	Close() error
+}
+
+// EndHolder can keep media on its last frame, paused, when it plays to its
+// end, instead of unloading it. A player that cannot returns an error.
+type EndHolder interface {
+	HoldAtEnd(ctx context.Context, hold bool) error
 }
 
 // CacheRangesPlayer can show which parts of the media are available locally,

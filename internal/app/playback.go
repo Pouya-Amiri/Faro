@@ -120,6 +120,10 @@ func (s *Service) consumePlayer(ctx context.Context, mediaPlayer player.Player) 
 				continue
 			}
 			event.State = s.currentTimeline().roomState(event.State)
+			if event.Kind == player.EventEnded {
+				go s.handleEnded(client, mediaPlayer, event.State)
+				continue
+			}
 			if event.Kind == player.EventFailed && event.Err != nil {
 				s.log("player: %v", event.Err)
 				s.sink(Event{Kind: "error", Error: &protocol.Error{Code: "player_failed", Message: event.Err.Error()}})
@@ -376,6 +380,11 @@ func (s *Service) localChangeLocked(previous, current player.State, consume bool
 	seek := !current.Buffering && !previous.Buffering && current.Source == previous.Source && math.Abs(current.PositionSeconds-expectedPosition(previous, current.ObservedAt)) > threshold
 	pause := previous.Paused != current.Paused
 	rate := math.Abs(previous.Rate-current.Rate) > 0.001
+	if endPause(previous, current) {
+		// The player stopped at the end of the media; what follows is up
+		// to the end of file behavior.
+		pause, seek = false, false
+	}
 	if s.currentLive {
 		// In a live broadcast a position or speed means nothing to anyone
 		// else: viewers seeking in their own player watch from there, and

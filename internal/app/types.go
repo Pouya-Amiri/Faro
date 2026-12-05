@@ -47,6 +47,8 @@ type Preferences struct {
 	YouTubeMaxHeight int `json:"youtubeMaxHeight"`
 	// YouTubeQualities are the qualities chosen for particular links.
 	YouTubeQualities map[string]int `json:"youtubeQualities,omitempty"`
+	// EndOfFile is passed to SetEndOfFile.
+	EndOfFile EndOfFile `json:"endOfFile,omitempty"`
 }
 
 // YouTubePlaying is the quality of the YouTube link the player shows.
@@ -261,8 +263,12 @@ type Service struct {
 	substitutes           map[string]substitute
 	// timeline maps the room's timeline onto what the player shows, and
 	// substituting is set while that is a substitute.
-	timeline                timeline
-	substituting            bool
+	timeline     timeline
+	substituting bool
+	// endOfFile is what happens at the end of the media; endHeld is set
+	// while the player keeps the last frame for it.
+	endOfFile               EndOfFile
+	endHeld                 bool
 	localServer             *faroserver.Server
 	serverStarting          bool
 	serverCancel            context.CancelFunc

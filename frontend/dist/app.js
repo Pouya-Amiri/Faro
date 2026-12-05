@@ -218,7 +218,7 @@ const pauseIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"
 
 const defaultPreferences = {
   theme: "system", compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
-  pauseOnLeave: false, sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
+  pauseOnLeave: false, endOfFile: "stop", sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
   playerArgs: "", publicHost: "localhost", listenAddress: ":8999"
 };
 let preferences = loadPreferences();
@@ -508,6 +508,10 @@ function applyPreferences() {
     button.setAttribute("aria-label", button.title);
   }
   if ($("pause-on-leave")) $("pause-on-leave").checked = Boolean(preferences.pauseOnLeave);
+  if ($("end-of-file")) {
+    $("end-of-file").value = preferences.endOfFile || "stop";
+    $("end-of-file")._syncCustomSelect?.();
+  }
   if ($("sponsorblock-enabled")) $("sponsorblock-enabled").checked = preferences.sponsorBlock !== false;
   if ($("youtube-max-quality")) {
     $("youtube-max-quality").value = String(youtubeMaxHeight());
@@ -2476,6 +2480,7 @@ async function enterRoom(request) {
       sponsorBlock: preferences.sponsorBlock !== false, autoOffer: preferences.autoOffer !== false,
       chatOverlay: preferences.chatOverlay !== false, streamCacheLimit: streamCacheLimit(),
       youtubeMaxHeight: youtubeMaxHeight(), youtubeQualities: savedYouTubeQualities(),
+      endOfFile: preferences.endOfFile || "stop",
     } });
   } catch (error) {
     if (epoch === roomEpoch) roomOpen = false;
@@ -3964,6 +3969,10 @@ function stepSkipInterval(delta) {
 $("skip-decrease").onclick = () => stepSkipInterval(-1);
 $("skip-increase").onclick = () => stepSkipInterval(1);
 $("pause-on-leave").onchange = (event) => savePreferences({ pauseOnLeave: event.target.checked });
+$("end-of-file").onchange = (event) => {
+  savePreferences({ endOfFile: event.target.value });
+  if (snapshot) invoke("SetEndOfFile", event.target.value).catch(showError);
+};
 $("sponsorblock-enabled").onchange = (event) => {
   savePreferences({ sponsorBlock: event.target.checked });
   if (snapshot) invoke("SetSponsorBlockEnabled", event.target.checked).catch(showError);

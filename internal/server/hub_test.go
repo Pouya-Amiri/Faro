@@ -838,3 +838,26 @@ func TestPlaybackBaseRevisionRejectsStaleChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Moving on when an item ends happens once: a selection decided on an
+// older playback revision is refused.
+func TestSelectionOnAStalePlaybackRevisionIsRefused(t *testing.T) {
+	h := newHub(1, 2)
+	joined, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Ada", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []protocol.PlaylistItem{{ID: "one", Label: "one", URL: "https://example.com/one.mp4"}, {ID: "two", Label: "two", URL: "https://example.com/two.mp4"}}
+	if err := h.setPlaylist(joined.participant, protocol.PlaylistSet{Items: items}); err != nil {
+		t.Fatal(err)
+	}
+	ended := joined.room.playback.Revision
+	if err := h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "two", PlaybackRevision: &ended}); err != nil {
+		t.Fatal(err)
+	}
+	var failure *commandError
+	err = h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "two", PlaybackRevision: &ended})
+	if !errors.As(err, &failure) || failure.code != protocol.ErrorPlaybackConflict {
+		t.Fatalf("a second move on returned %v, want a playback conflict", err)
+	}
+}

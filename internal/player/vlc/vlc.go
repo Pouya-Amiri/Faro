@@ -634,6 +634,9 @@ func (v *VLC) pollLoop() {
 			if err != nil {
 				continue
 			}
+			if playedToTheEnd(previous, state) {
+				v.emit(player.Event{Kind: player.EventEnded, State: previous})
+			}
 			switch {
 			case state.Source != previous.Source || state.DurationSeconds != previous.DurationSeconds:
 				v.emit(player.Event{Kind: player.EventMedia, State: state})
@@ -645,6 +648,17 @@ func (v *VLC) pollLoop() {
 			return
 		}
 	}
+}
+
+// playedToTheEnd reports whether VLC, polled as previous and then current,
+// stopped because the media played to its end: it was playing within a
+// poll or two of the end, and then nothing plays any more. VLC stops at the
+// end, reporting the full length as its position, or unloads the media.
+func playedToTheEnd(previous, current player.State) bool {
+	if previous.Source == "" || previous.Paused || previous.DurationSeconds <= 0 || previous.PositionSeconds < previous.DurationSeconds-2.5 {
+		return false
+	}
+	return current.Source == "" || current.Source == previous.Source && current.Paused && current.PositionSeconds >= current.DurationSeconds-.5
 }
 
 func (v *VLC) waitLoop() {

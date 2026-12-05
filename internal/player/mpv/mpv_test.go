@@ -318,3 +318,35 @@ func TestIINAOpenQueuesThePlaceholderAfterTheMedia(t *testing.T) {
 		t.Fatalf("loadfile commands = %v", loads)
 	}
 }
+
+// The end of the media is reported once, whether mpv holds it on its last
+// frame (eof-reached) or ends the file, and again only after seeking back.
+func TestTheEndOfTheMediaIsReportedOnce(t *testing.T) {
+	instance := &MPV{events: player.NewEventQueue(), done: make(chan struct{})}
+	ends := func() (count int, last player.Event) {
+		for {
+			select {
+			case event := <-instance.Events():
+				if event.Kind == player.EventEnded {
+					count, last = count+1, event
+				}
+			case <-time.After(50 * time.Millisecond):
+				return count, last
+			}
+		}
+	}
+	instance.applyProperty("path", json.RawMessage(`"movie.mkv"`))
+	instance.applyProperty("eof-reached", json.RawMessage(`true`))
+	if count, event := ends(); count != 1 || !event.State.Ended || event.State.Source != "movie.mkv" {
+		t.Fatalf("holding the end reported %d ends, the last %#v", count, event)
+	}
+	instance.handleEvent(response{Event: "end-file", Reason: "eof"})
+	if count, _ := ends(); count != 0 {
+		t.Fatal("the same end was reported again")
+	}
+	instance.applyProperty("eof-reached", json.RawMessage(`false`))
+	instance.applyProperty("eof-reached", json.RawMessage(`true`))
+	if count, _ := ends(); count != 1 {
+		t.Fatalf("reaching the end again after seeking back reported %d ends", count)
+	}
+}
