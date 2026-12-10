@@ -22,6 +22,11 @@
     <id>io.github.pouya_amiri.Faro.desktop</id>
   </provides>
   <releases>
+    <release version="1.4.0" date="2026-12-10">
+      <description>
+        <p>Faro Player, built for Faro on Linux, joins the supported players: it shows room chat over the video, the room's queue in a sidebar, and a friend's download progress on its seek bar. Queued YouTube links and files friends share can be precached in the background while something else plays, so they start at once. A YouTube link now starts once friends watching along have it open, and the queue shows its channel. The media player can be changed from Preferences during a room. A queue item can be played from a different file with an offset and speed to line it up, and a closed player can be reopened where the room is. A new setting decides what happens when a file ends: stop, pause on the last frame, play the next item, play it again, or close the player. Queues save and load with their titles, including files this device lacks, and Undo only undoes your own edits. Clicking a faro:// invite link opens Faro and offers to join the room. Hosting no longer asks for a room name.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-11-29">
       <description>
         <p>YouTube videos play at 1440p and 2160p again, and start from the beginning instead of several seconds in. The queue shows the quality that actually plays, and Preferences → YouTube gathers every YouTube setting: a highest quality, who is signed in, browser profiles found on this device (Flatpak and Snap browsers and Firefox forks such as Zen included), and whether yt-dlp is up to date. A room hosted again within a day of quitting Faro comes back with the same invite and its queue, and friends rejoin on their own; Faro remembers the rooms you own, replacing the owner recovery invite. A queue item can be played from a different file of the same video, kept in sync by position. Double-clicking a queue item now does what its Play button does, and Play no longer fails on a file a friend is about to share. On macOS, media files open with Faro from Finder, Faro no longer asks for folder access at every launch, and IINA works as a player. VLC no longer resumes the room on its own or snaps back after a seek.</p>
