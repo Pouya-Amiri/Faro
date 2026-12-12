@@ -1446,10 +1446,10 @@ input[type="number"] { appearance: textfield; }
 .queue-subline { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
 .queue-subline .queue-status-tag { flex: 0 1 auto; min-width: 0; }
 .queue-channel {
-  flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-dim); font-size: var(--fs-sm);
 }
-.queue-channel::after { content: "·"; padding: 0 6px; color: var(--text-muted); }
+.queue-channel::before { content: "·"; padding: 0 6px; color: var(--text-muted); }
 
 @container (max-width: 680px) {
   .queue-table-header,

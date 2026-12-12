@@ -1925,9 +1925,10 @@ function renderPlaylist() {
       status.title = youtubeSupport.problem;
     }
 
-    // The channel leads the line under the title, as on YouTube.
+    // The channel follows the status on the line under the title.
     const subline = document.createElement("span");
     subline.className = "queue-subline";
+    subline.append(status);
     if (item.channel) {
       const channel = document.createElement("span");
       channel.className = "queue-channel";
@@ -1935,7 +1936,6 @@ function renderPlaylist() {
       channel.title = item.channel;
       subline.append(channel);
     }
-    subline.append(status);
     metaCol.append(label, subline);
 
     const duration = document.createElement("span");
