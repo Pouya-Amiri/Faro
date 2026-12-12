@@ -12,6 +12,7 @@ import (
 	"github.com/Pouya-Amiri/Faro/internal/app"
 	"github.com/Pouya-Amiri/Faro/internal/buildinfo"
 	"github.com/Pouya-Amiri/Faro/internal/diag"
+	"github.com/Pouya-Amiri/Faro/internal/identity"
 	"github.com/Pouya-Amiri/Faro/internal/legal"
 	"github.com/Pouya-Amiri/Faro/internal/protocol"
 	"github.com/Pouya-Amiri/Faro/internal/updater"
@@ -57,7 +58,7 @@ func (d *Desktop) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		d.service.SetDiagnostics(log.Printf)
 	}
 	// Without an identity Faro still works; rooms just cannot ban it.
-	if identity, err := loadIdentity(); err == nil {
+	if identity, err := identity.Load(); err == nil {
 		d.service.SetIdentity(identity)
 	} else {
 		d.diagnostics.Printf("identity: %v", err)

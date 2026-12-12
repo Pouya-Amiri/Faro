@@ -1,4 +1,4 @@
-package main
+package identity
 
 import (
 	"crypto/rand"
@@ -16,7 +16,7 @@ var identityPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 // loadIdentity returns this installation's secret identity, creating it on
 // first use. Rooms see only values derived from it, one per room, which is
 // what lets a ban hold after the banned person reconnects.
-func loadIdentity() (string, error) {
+func Load() (string, error) {
 	root, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

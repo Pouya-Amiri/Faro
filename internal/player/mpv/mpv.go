@@ -65,6 +65,7 @@ func (b *boundedOutput) String() string {
 }
 
 type MPV struct {
+	attached  bool
 	process   *exec.Cmd
 	stream    io.ReadWriteCloser
 	cleanup   func()
@@ -171,11 +172,8 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 	instance.profile = cfg.Profile
 	go instance.readLoop()
 	go instance.waitLoop(processDone, output)
-	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active", "eof-reached"} {
-		if err := instance.command(ctx, []any{"observe_property", instance.requestID.Add(1), property}, nil); err != nil {
-			instance.Close()
-			return nil, fmt.Errorf("observe mpv property %s: %w", property, err)
-		}
+	if err := instance.observe(ctx); err != nil {
+		return nil, err
 	}
 	if placeholder != "" {
 		// IINA serves IPC before it opens the files it was started with, and
@@ -186,6 +184,32 @@ func Start(ctx context.Context, cfg Config, initialSource string) (*MPV, error) 
 		}
 	}
 	return instance, nil
+}
+
+// Attach controls an existing Faro Player. Its owner retains the window on disconnect.
+func Attach(ctx context.Context, path string) (*MPV, error) {
+	stream, err := dialIPC(path)
+	if err != nil {
+		return nil, err
+	}
+	instance := newMPV(stream, wedgedWriteTimeout)
+	instance.attached = true
+	instance.profile = ProfileFaroPlayer
+	go instance.readLoop()
+	if err := instance.observe(ctx); err != nil {
+		return nil, err
+	}
+	return instance, nil
+}
+
+func (instance *MPV) observe(ctx context.Context) error {
+	for _, property := range []string{"pause", "time-pos", "speed", "duration", "media-title", "path", "chapter-list", "paused-for-cache", "idle-active", "eof-reached"} {
+		if err := instance.command(ctx, []any{"observe_property", instance.requestID.Add(1), property}, nil); err != nil {
+			instance.Close()
+			return fmt.Errorf("observe mpv property %s: %w", property, err)
+		}
+	}
+	return nil
 }
 
 func (m *MPV) waitForPlaceholder(ctx context.Context) error {
@@ -741,7 +765,9 @@ func (m *MPV) emit(event player.Event) { m.events.Push(event) }
 func (m *MPV) Close() error {
 	var result error
 	m.once.Do(func() {
-		m.requestQuit()
+		if !m.attached {
+			m.requestQuit()
+		}
 		close(m.done)
 		m.completeLoad(errors.New("player closed while loading media"))
 		result = m.stream.Close()

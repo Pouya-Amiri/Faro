@@ -27,7 +27,10 @@ func (s *Service) Connect(request ConnectionRequest) error {
 	if strings.TrimSpace(request.Name) == "" {
 		return errors.New("name is required")
 	}
-	if err := validatePlayer(request.Player); err != nil {
+	// An attached window needs no platform-specific launcher discovery.
+	if s.attachedPlayer {
+		request.Player = "faro-player"
+	} else if err := validatePlayer(request.Player); err != nil {
 		return err
 	}
 	// Precached files are local copies the room's queue may need.

@@ -127,3 +127,16 @@ func TestOtherPlayersIgnoreCachedRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAttachedPlayerCloseOnlyDisconnects(t *testing.T) {
+	instance, server := newFaroPlayerForTest(t)
+	instance.attached = true
+	done := make(chan error, 1)
+	go func() { done <- instance.Close() }()
+	if line, err := bufio.NewReader(server).ReadString('\n'); len(line) != 0 || err == nil {
+		t.Fatalf("disconnect sent %q to the existing window", line)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -257,6 +257,7 @@ type Service struct {
 	sponsorSegments       []youtube.Segment
 	lastSponsorEnd        float64
 	request               ConnectionRequest
+	attachedPlayer        bool
 	startPlayer           func(context.Context, ConnectionRequest) (player.Player, error)
 	youtube               youtubeResolver
 	sources               map[string]localCopy

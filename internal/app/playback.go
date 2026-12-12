@@ -433,3 +433,13 @@ func normalizedRate(value float64) float64 {
 	}
 	return value
 }
+
+// NewAttached uses the existing player window for every load and reconnect.
+func NewAttached(ctx context.Context, sink EventSink, path string) *Service {
+	s := New(ctx, sink)
+	s.attachedPlayer = true
+	s.startPlayer = func(ctx context.Context, _ ConnectionRequest) (player.Player, error) {
+		return mpv.Attach(ctx, path)
+	}
+	return s
+}
