@@ -12,7 +12,11 @@ import (
 // over loopback without needing a display, a media player or rendezvous.
 func TestJoinStandaloneRoom(t *testing.T) {
 	chat := make(chan string, 1)
+	spins := make(chan string, 2)
 	host := app.New(t.Context(), func(e app.Event) {
+		if e.Wheel != nil {
+			spins <- e.Wheel.ID
+		}
 		if e.Chat != nil {
 			chat <- e.Chat.Message
 		}
@@ -64,5 +68,16 @@ func TestJoinStandaloneRoom(t *testing.T) {
 	snap, err = guest.Snapshot()
 	if err != nil || len(snap.Playlist.Items) != 2 || snap.Playlist.Items[0].ID != b {
 		t.Fatal("undo did not restore reordered queue", err)
+	}
+
+	run(request{Op: "spin"})
+	select {
+	case id := <-spins:
+		snapshot, err := guest.Snapshot()
+		if err != nil || snapshot.PlaylistWheel == nil || snapshot.PlaylistWheel.ID != id || len(snapshot.PlaylistWheel.Items) != 2 {
+			t.Fatal("host and guest did not receive the same wheel", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("spin did not reach host")
 	}
 }

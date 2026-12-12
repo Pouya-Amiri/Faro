@@ -37,6 +37,8 @@ func (r request) run(s *app.Service) error {
 		}
 		_, err := s.AppendPlaylist(inputs, false)
 		return err
+	case "spin":
+		return s.SpinPlaylistWheel()
 	case "play":
 		return s.PlayPlaylistItem(r.Index, r.ID)
 	case "move":
