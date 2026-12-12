@@ -17,13 +17,16 @@ import (
 )
 
 type request struct {
-	Op      string
-	Name    string
-	Text    string
-	ID      string
-	Target  string
-	Index   int
-	Sources []string
+	Op       string
+	Name     string
+	Text     string
+	ID       string
+	Target   string
+	Index    int
+	Sources  []string
+	Revision uint64
+	Settings *settings
+	Timing   app.SubstituteTiming
 }
 
 func (r request) run(s *app.Service) error {
@@ -54,7 +57,7 @@ func (r request) run(s *app.Service) error {
 	case "locate":
 		return s.LocatePlaylistItem(r.ID, r.Text)
 	default:
-		return errors.New("unknown room action")
+		return r.tool(s)
 	}
 }
 
@@ -73,9 +76,13 @@ func connect(s *app.Service, r request) (string, error) {
 	default:
 		return "", errors.New("expected host or join")
 	}
+	prefs := &app.Preferences{ChatOverlay: true, EndOfFile: app.EndNext}
+	if r.Settings != nil {
+		prefs = &r.Settings.Preferences
+	}
 	err := s.Connect(app.ConnectionRequest{
 		Name: r.Name, Invite: r.Text,
-		Preferences: &app.Preferences{ChatOverlay: true, EndOfFile: app.EndNext},
+		Preferences: prefs,
 	})
 	if err != nil {
 		return "", err
@@ -101,7 +108,15 @@ func main() {
 	}
 	// Availability can publish a room update, so refresh outside the event callback.
 	refresh := make(chan struct{}, 1)
+	cacheChanged := make(chan struct{}, 1)
 	s := app.NewAttached(ctx, func(e app.Event) {
+		if e.Precache {
+			select {
+			case cacheChanged <- struct{}{}:
+			default:
+			}
+			return
+		}
 		send(e)
 		if e.Snapshot != nil {
 			select {
@@ -135,6 +150,11 @@ func main() {
 	case <-ctx.Done():
 		return
 	case first := <-commands:
+		if first.Settings != nil {
+			if _, err := s.SetYouTubeAccount(first.Settings.Account); err != nil {
+				send(map[string]string{"warning": err.Error()})
+			}
+		}
 		invite, err := connect(s, first)
 		if err != nil {
 			send(map[string]string{"fatal": err.Error()})
@@ -147,10 +167,29 @@ func main() {
 		case <-ctx.Done():
 			return
 		case <-refresh:
-			send(map[string]any{"availability": s.PlaylistAvailability()})
+			send(details(s))
+		case <-cacheChanged:
+			send(map[string]any{"cache": s.PrecacheStatuses()})
 		case r := <-commands:
+			if r.Op == "index" || r.Op == "check-account" {
+				go r.background(s, send)
+				continue
+			}
 			if err := r.run(s); err != nil {
 				send(map[string]string{"warning": err.Error()})
+			} else {
+				if r.Op == "save" {
+					send(map[string]string{"notice": "Playlist saved"})
+				}
+				if r.Op == "quality" {
+					send(map[string]any{"qualityId": r.ID, "height": r.Index})
+				}
+				if r.Op != "chat" {
+					select {
+					case refresh <- struct{}{}:
+					default:
+					}
+				}
 			}
 		}
 	}

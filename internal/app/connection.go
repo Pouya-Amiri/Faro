@@ -288,13 +288,16 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 	defer s.syncApplyMu.Unlock()
 	s.mu.RLock()
 	controller := s.sync
+	client := s.client
 	mediaPlayer := s.player
 	blocked := s.openingMedia || s.localPlaybackPending
 	s.mu.RUnlock()
 	if blocked {
 		return nil
 	}
-	if controller == nil {
+	// An update can wait behind a local seek or a newer room update.
+	// Applying it now would undo that command or restart an ended file.
+	if controller == nil || client != nil && client.Snapshot().Playback.Revision > playback.Revision {
 		return nil
 	}
 	applyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)

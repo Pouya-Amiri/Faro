@@ -30,6 +30,11 @@ func endingRoom(t *testing.T, action EndOfFile) (*Service, *lifecyclePlayer, []s
 		defer s.mu.RUnlock()
 		return s.selectedItem == ids[0] && !s.openingMedia && !snapshot.Playback.Paused
 	})
+	// Simulate reaching the end on the room clock too. Otherwise the sync
+	// loop can legitimately pull the fake player back to the start.
+	if err := s.Seek(119.9); err != nil {
+		t.Fatal(err)
+	}
 	mediaPlayer := current()
 	mediaPlayer.mu.Lock()
 	mediaPlayer.state.PositionSeconds, mediaPlayer.state.Paused, mediaPlayer.state.Ended = 120, true, action.holds()

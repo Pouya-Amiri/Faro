@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -70,6 +71,33 @@ func TestJoinStandaloneRoom(t *testing.T) {
 		t.Fatal("undo did not restore reordered queue", err)
 	}
 
+	path := filepath.Join(t.TempDir(), "watch.m3u8")
+	run(request{Op: "save", Text: path})
+	run(request{Op: "shuffle-all", Revision: snap.Playlist.Revision})
+	current, _ := guest.Snapshot()
+	if current.Playlist.Items[0].ID != a {
+		t.Fatal("shuffle did not change order")
+	}
+	if (request{Op: "clear", Revision: snap.Playlist.Revision}).run(guest) == nil {
+		t.Fatal("stale clear accepted")
+	}
+	run(request{Op: "clear", Revision: current.Playlist.Revision})
+	current, _ = guest.Snapshot()
+	if len(current.Playlist.Items) != 0 {
+		t.Fatal("clear failed")
+	}
+	run(request{Op: "load", Text: path})
+	current, _ = guest.Snapshot()
+	if len(current.Playlist.Items) != 2 || current.Playlist.Items[0].URL != snap.Playlist.Items[0].URL {
+		t.Fatal("playlist round trip failed")
+	}
+	run(request{Op: "settings", Settings: &settings{Preferences: app.Preferences{EndOfFile: app.EndPause, YouTubeMaxHeight: 720, StreamCacheLimit: -1}}})
+	if err := (request{Op: "role", ID: current.SelfID, Text: "moderator"}).run(host); err != nil {
+		t.Fatal(err)
+	}
+	if err := (request{Op: "mode", Text: "moderated"}).run(host); err != nil {
+		t.Fatal(err)
+	}
 	run(request{Op: "spin"})
 	select {
 	case id := <-spins:
