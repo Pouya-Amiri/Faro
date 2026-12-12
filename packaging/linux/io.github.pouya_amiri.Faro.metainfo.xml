@@ -22,6 +22,11 @@
     <id>io.github.pouya_amiri.Faro.desktop</id>
   </provides>
   <releases>
+    <release version="1.4.1" date="2026-12-12">
+      <description>
+        <p>A YouTube video's channel now follows its status in the queue instead of leading the line. A new faro-core command runs a room for a Faro Player window that is already open.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-10">
       <description>
         <p>Faro Player, built for Faro on Linux, joins the supported players: it shows room chat over the video, the room's queue in a sidebar, and a friend's download progress on its seek bar. Queued YouTube links and files friends share can be precached in the background while something else plays, so they start at once. A YouTube link now starts once friends watching along have it open, and the queue shows its channel. The media player can be changed from Preferences during a room. A queue item can be played from a different file with an offset and speed to line it up, and a closed player can be reopened where the room is. A new setting decides what happens when a file ends: stop, pause on the last frame, play the next item, play it again, or close the player. Queues save and load with their titles, including files this device lacks, and Undo only undoes your own edits. Clicking a faro:// invite link opens Faro and offers to join the room. Hosting no longer asks for a room name.</p>
