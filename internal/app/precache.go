@@ -27,12 +27,18 @@ import (
 // and a file a friend shares is received in full. A precached file is then
 // played like any local copy, which starts at once and cannot stall.
 //
-// Precached files are kept in the user cache directory and listed in an
-// index there, so they survive restarts; each is removed after
-// precacheLifetime or when the user removes it.
+// Precached files are kept in the user cache directory, each finished copy
+// described by a file of its own in precacheEntriesDir, so they survive
+// restarts; each is removed after precacheLifetime or when the user removes
+// it. Every Faro process on the device (Faro's window and each of Faro
+// Player's) shares the cache, and as no file describes more than one copy,
+// none can overwrite another's.
 
 // precacheLifetime is how long a precached file is kept.
 var precacheLifetime = 14 * 24 * time.Hour
+
+// precacheEntriesDir is the precache directory's folder of entry files.
+const precacheEntriesDir = "entries"
 
 // Variables so tests can shorten them.
 var (
@@ -52,9 +58,10 @@ type PrecacheStatus struct {
 	Error    string  `json:"error,omitempty"`
 }
 
-// precacheEntry is a finished precached copy, as the index stores it. Paths
-// are relative to the precache directory.
+// precacheEntry is a finished precached copy, as its entry file stores it.
+// Paths are relative to the precache directory.
 type precacheEntry struct {
+	Key         string        `json:"key"`
 	Kind        string        `json:"kind"` // "youtube" or "file"
 	URL         string        `json:"url,omitempty"`
 	Height      int           `json:"height,omitempty"`
@@ -107,9 +114,16 @@ func precacheBase(key string) string {
 	return hex.EncodeToString(digest[:12])
 }
 
-// loadPrecache reads the index once: finished copies whose files are still
+// precacheEntryName is where, relative to the precache directory, the
+// entry of the copy key is kept.
+func precacheEntryName(key string) string {
+	return filepath.Join(precacheEntriesDir, precacheBase(key)+".json")
+}
+
+// loadPrecache reads the entries once: finished copies whose files are still
 // there and not expired become known, and file copies become local copies.
-// Leftovers of copies that were never finished are removed.
+// Leftovers of copies that were never finished, or that expired, are
+// removed.
 func (s *Service) loadPrecache() {
 	s.precacheOnce.Do(func() {
 		s.precacheMu.Lock()
@@ -123,29 +137,27 @@ func (s *Service) loadPrecache() {
 		dir := s.precacheDir
 		s.precacheEntries = make(map[string]*precacheEntry)
 		s.precacheJobs = make(map[string]*precacheJob)
-		var stored map[string]*precacheEntry
-		if raw, err := os.ReadFile(filepath.Join(dir, "index.json")); err == nil {
-			_ = json.Unmarshal(raw, &stored)
-		}
 		kept := make(map[string]bool)
 		var files []precacheEntry
-		for key, entry := range stored {
-			if entry == nil || time.Since(entry.Created) > precacheLifetime || !precacheFilesExist(dir, *entry) {
+		names, _ := filepath.Glob(filepath.Join(dir, precacheEntriesDir, "*.json"))
+		for _, name := range names {
+			var entry precacheEntry
+			raw, err := os.ReadFile(name)
+			if err != nil || json.Unmarshal(raw, &entry) != nil || entry.Key == "" ||
+				time.Since(entry.Created) > precacheLifetime || !precacheFilesExist(dir, entry) {
 				continue
 			}
-			s.precacheEntries[key] = entry
-			for _, name := range entry.files() {
-				kept[filepath.Clean(name)] = true
+			s.precacheEntries[entry.Key] = &entry
+			kept[precacheEntryName(entry.Key)] = true
+			for _, file := range entry.files() {
+				kept[filepath.Clean(file)] = true
 			}
 			if entry.Kind == "file" {
-				files = append(files, *entry)
+				files = append(files, entry)
 			}
 		}
 		s.precacheMu.Unlock()
 		sweepPrecacheDir(dir, kept)
-		if len(stored) != len(s.precacheEntries) {
-			s.savePrecacheIndex()
-		}
 		for _, entry := range files {
 			s.rememberSource(entry.Fingerprint, filepath.Join(dir, entry.File))
 		}
@@ -163,14 +175,16 @@ func precacheFilesExist(dir string, entry precacheEntry) bool {
 }
 
 // sweepPrecacheDir removes files no finished copy uses and that were left
-// alone for a day, such as an abandoned partial download.
+// alone for a day, such as an abandoned partial download or an expired
+// copy and its entry. A day also spares what another Faro process is still
+// saving, or saved after this one read the entries.
 func sweepPrecacheDir(dir string, kept map[string]bool) {
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return nil
 		}
 		relative, err := filepath.Rel(dir, path)
-		if err != nil || relative == "index.json" || kept[relative] {
+		if err != nil || kept[relative] {
 			return nil
 		}
 		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
@@ -180,23 +194,16 @@ func sweepPrecacheDir(dir string, kept map[string]bool) {
 	})
 }
 
-// savePrecacheIndex writes the index of finished copies. Saves are
-// serialized and each one takes its snapshot while holding the turn, so the
-// last file written always describes the latest entries; an older snapshot
-// can never replace a newer one. A failed save is logged: the copies stay
-// usable until Faro quits, but would be forgotten by the next run.
-func (s *Service) savePrecacheIndex() {
-	s.precacheSaveMu.Lock()
-	defer s.precacheSaveMu.Unlock()
-	s.precacheMu.Lock()
-	dir := s.precacheDir
-	raw, err := json.MarshalIndent(s.precacheEntries, "", "  ")
-	s.precacheMu.Unlock()
+// savePrecacheEntry writes the entry of a finished copy. A failed save is
+// logged: the copy stays usable until Faro quits, but would be forgotten by
+// the next run.
+func (s *Service) savePrecacheEntry(dir string, entry precacheEntry) {
+	raw, err := json.MarshalIndent(entry, "", "  ")
 	if err == nil {
-		err = writeFileAtomically(filepath.Join(dir, "index.json"), raw)
+		err = writeFileAtomically(filepath.Join(dir, precacheEntryName(entry.Key)), raw)
 	}
 	if err != nil {
-		s.log("precache: could not save the index: %v", err)
+		s.log("precache: could not save %s: %v", entry.Key, err)
 	}
 }
 
@@ -386,8 +393,8 @@ func (s *Service) RemovePrecache(itemID string) error {
 	if entry.Kind == "file" {
 		s.forgetPrecachedSource(entry.Fingerprint, filepath.Join(dir, entry.File))
 	}
+	_ = os.Remove(filepath.Join(dir, precacheEntryName(key)))
 	removePrecacheFiles(dir, *entry)
-	s.savePrecacheIndex()
 	s.emitPrecache(false)
 	return nil
 }
@@ -434,6 +441,9 @@ func (s *Service) finishPrecache(job *precacheJob, entry *precacheEntry, err err
 	s.precacheMu.Lock()
 	dir := s.precacheDir
 	s.precacheMu.Unlock()
+	if entry != nil {
+		entry.Key = job.key
+	}
 	// A finished file is a local copy before anyone can see it is done.
 	if entry != nil && entry.Kind == "file" {
 		s.rememberSource(entry.Fingerprint, filepath.Join(dir, entry.File))
@@ -453,7 +463,7 @@ func (s *Service) finishPrecache(job *precacheJob, entry *precacheEntry, err err
 	job.cancel()
 	switch {
 	case entry != nil:
-		s.savePrecacheIndex()
+		s.savePrecacheEntry(dir, *entry)
 		s.log("precache: saved %s", job.key)
 	case err != nil:
 		s.log("precache: %s failed: %v", job.key, err)

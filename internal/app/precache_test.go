@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -299,36 +298,39 @@ func TestCancelledPrecacheLeavesNothing(t *testing.T) {
 	}
 }
 
-// Concurrent saves of the index must leave the latest entries on disk:
-// each save snapshots the entries in its turn, so an older snapshot is
-// never written after a newer one.
-func TestConcurrentPrecacheIndexSavesKeepLatestEntries(t *testing.T) {
-	s := New(context.Background(), nil)
+// Faro's window and Faro Player's processes share the precache. Copies each
+// of them finishes are all remembered, however their work interleaves.
+func TestPrecacheProcessesSharingTheCacheKeepEachOthersCopies(t *testing.T) {
 	dir := t.TempDir()
-	usePrecacheDir(s, dir)
-	s.loadPrecache()
-	var wait sync.WaitGroup
-	for index := range 32 {
-		wait.Go(func() {
-			s.precacheMu.Lock()
-			s.precacheEntries[filePrecacheKey(strings.Repeat("f", index+1))] = &precacheEntry{Kind: "file", File: "x", Created: time.Now()}
-			s.precacheMu.Unlock()
-			s.savePrecacheIndex()
-		})
+	first, second := New(context.Background(), nil), New(context.Background(), nil)
+	usePrecacheDir(first, dir)
+	usePrecacheDir(second, dir)
+	first.loadPrecache()
+	second.loadPrecache()
+	finish := func(s *Service, name string) string {
+		t.Helper()
+		key := youtubePrecacheKey("https://youtu.be/"+name, 720)
+		if err := os.WriteFile(filepath.Join(dir, name+".mp4"), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		job := &precacheJob{key: key, cancel: func() {}, status: PrecacheStatus{State: "running"}}
+		s.precacheMu.Lock()
+		s.precacheJobs[key] = job
+		s.precacheMu.Unlock()
+		s.finishPrecache(job, &precacheEntry{Kind: "youtube", Combined: name + ".mp4", Created: time.Now()}, nil)
+		return key
 	}
-	wait.Wait()
-	raw, err := os.ReadFile(filepath.Join(dir, "index.json"))
-	if err != nil {
-		t.Fatal(err)
+	keys := []string{finish(first, "one"), finish(second, "two")}
+
+	again := New(context.Background(), nil)
+	usePrecacheDir(again, dir)
+	again.loadPrecache()
+	for _, key := range keys {
+		if again.precacheEntries[key] == nil {
+			t.Fatalf("the copy %s was forgotten; kept %v", key, again.precacheEntries)
+		}
 	}
-	var stored map[string]*precacheEntry
-	if err := json.Unmarshal(raw, &stored); err != nil {
-		t.Fatal(err)
-	}
-	if len(stored) != 32 {
-		t.Fatalf("index holds %d entries, want 32", len(stored))
-	}
-	leftovers, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	leftovers, _ := filepath.Glob(filepath.Join(dir, precacheEntriesDir, "*.tmp"))
 	if len(leftovers) != 0 {
 		t.Fatalf("temporary files left behind: %v", leftovers)
 	}
