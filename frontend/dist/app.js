@@ -439,7 +439,6 @@ function basename(path) { return String(path).split(/[\\/]/).filter(Boolean).pop
 function isYouTubeURL(source) { return /^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.)?youtube-nocookie\.com)(?:[\/?#:]|$)/i.test(String(source || "").trim()); }
 function self() { return snapshot?.participants?.find((person) => person.id === snapshot.selfId); }
 function canControl() { const me = self(); return snapshot?.room?.mode === "collaborative" || me?.role === "owner" || me?.role === "moderator"; }
-function playlistInputs() { return (snapshot?.playlist?.items || []).map(({ id, label, url, channel, media }) => ({ id, label, url: url || "", channel: channel || "", media: media || null, source: "" })); }
 
 function normalizeSnapshot(value) {
   if (!value) return null;
@@ -1842,7 +1841,7 @@ function renderPlaylist() {
   $("playlist-count").textContent = items.length;
   $("playlist-empty").classList.toggle("hidden", items.length > 0);
   $("undo-playlist").disabled = !allowed || !canUndoPlaylist;
-  $("shuffle-playlist").disabled = !allowed || items.length < 2;
+  $("shuffle-playlist").disabled = !allowed || upcomingCount() < 2;
   $("shuffle-all").disabled = !allowed || items.length < 2;
   $("save-playlist-file").disabled = items.length === 0;
   $("spin-wheel").disabled = !allowed || items.length < 2 || activeWheel?.phase === "started";
@@ -2262,29 +2261,42 @@ async function refreshUndo() {
   } catch (_) {}
 }
 
-// Replaces the whole queue. Edits computed from the queue on screen (a
-// shuffle) pass its revision, so if a friend changed the queue in the
-// meantime the server refuses instead of silently discarding their change.
-async function updatePlaylist(items, { basedOnScreen = false } = {}) {
-  const baseRevision = basedOnScreen && snapshot ? snapshot.playlist.revision : null;
-  await invoke("SetPlaylist", items, baseRevision);
+// queueEdit records the room, and the revision of its queue, that an edit is
+// decided on. It is taken before the edit awaits a dialog or a lookup, so a
+// result that arrives after the room was left is dropped rather than applied
+// to another room, and a queue replaced on the strength of what was on
+// screen is refused if a friend changed the queue in the meantime.
+function queueEdit() { return { epoch: roomEpoch, revision: snapshot?.playlist?.revision ?? 0 }; }
+
+// Replaces the whole queue, unless the room was left or its queue changed
+// since edit was taken.
+async function replacePlaylist(items, edit) {
+  if (edit.epoch !== roomEpoch) return;
+  await invoke("SetPlaylist", items, edit.revision);
   void refreshUndo();
 }
 
-// Single-item edits go by item ID and are applied by the backend to the
-// latest queue, so they never overwrite a concurrent edit.
-async function editPlaylistItem(method, ...args) {
+// Edits by item ID are applied by the backend to the latest queue, so they
+// never overwrite a concurrent edit; a shuffle passes the revision it was
+// asked on, so it reorders only the queue on screen.
+async function editPlaylist(method, ...args) {
   await invoke(method, ...args);
   void refreshUndo();
 }
 
 async function removePlaylistItem(itemID) {
-  try { await editPlaylistItem("RemovePlaylistItem", itemID); } catch (error) { showError(error); }
+  try { await editPlaylist("RemovePlaylistItem", itemID); } catch (error) { showError(error); }
 }
 // Moves an item to the place targetID holds, as dropping one row onto another.
 async function movePlaylistItem(itemID, targetID) {
   if (!itemID || !targetID || itemID === targetID) return;
-  try { await editPlaylistItem("MovePlaylistItem", itemID, targetID); } catch (error) { showError(error); }
+  try { await editPlaylist("MovePlaylistItem", itemID, targetID); } catch (error) { showError(error); }
+}
+// How many items come after the selected one: what "Shuffle upcoming" reorders.
+function upcomingCount() { return snapshot ? snapshot.playlist.items.length - Math.max(0, snapshot.playlist.selected + 1) : 0; }
+function shufflePlaylist(upcoming) {
+  closePopovers();
+  if (snapshot) editPlaylist("ShufflePlaylist", upcoming, snapshot.playlist.revision).catch(showError);
 }
 async function locateItem(id) {
   let path = "";
@@ -2421,15 +2433,6 @@ function bindSubstituteDialog() {
   });
 }
 
-function shuffled(items) {
-  const result = [...items];
-  for (let index = result.length - 1; index > 0; index--) {
-    const target = Math.floor(Math.random() * (index + 1));
-    [result[index], result[target]] = [result[target], result[index]];
-  }
-  return result;
-}
-
 function playlistSourceLabel(source) {
   try {
     const parsed = new URL(source);
@@ -2443,25 +2446,27 @@ function playlistSourceLabel(source) {
 // has items keeps them unless the user chooses to replace them.
 async function loadPlaylistFromFile() {
   closePopovers();
+  const epoch = roomEpoch;
   try {
     const inputs = await invoke("LoadPlaylistFile");
-    if (!inputs?.length || !snapshot) return;
+    if (!inputs?.length || !snapshot || epoch !== roomEpoch) return;
     for (const input of inputs) {
       if (!input.label) input.label = playlistSourceLabel(input.source || input.url || "");
     }
     const count = `${inputs.length} item${inputs.length === 1 ? "" : "s"}`;
+    // Replacing is decided on the queue as it is shown now.
+    const edit = queueEdit();
     if (snapshot.playlist.items.length) {
       const answer = await askChoice("Load queue",
         `Add the ${count} to the end of the queue, or replace the ${snapshot.playlist.items.length} already in it?`,
         { acceptLabel: "Add to End", cancelLabel: "Replace Queue", danger: false });
       if (answer === "accept") {
-        await appendToPlaylist(inputs);
-        showToast(`Added ${count} to the queue`);
+        if (await appendToPlaylist(inputs, edit) !== null) showToast(`Added ${count} to the queue`);
         return;
       }
-      if (answer !== "cancel") return;
+      if (answer !== "cancel" || edit.epoch !== roomEpoch) return;
     }
-    await updatePlaylist(inputs, { basedOnScreen: true });
+    await replacePlaylist(inputs, edit);
     showToast(`Loaded ${count}`);
   } catch (error) { showError(error); }
 }
@@ -2576,23 +2581,30 @@ async function copyInvite() {
 
 // New items are appended by the backend to the room's latest queue, so a
 // friend's edit made while files are being inspected is not overwritten.
-async function appendToPlaylist(additions, play = false) {
+// It returns null, adding nothing, when the room the additions were chosen
+// in (see queueEdit) was left meanwhile.
+async function appendToPlaylist(additions, edit, play = false) {
+  if (edit.epoch !== roomEpoch) return null;
   const count = await invoke("AppendPlaylist", additions, play);
   void refreshUndo();
   return count;
 }
 
-async function addMediaPaths(paths, playImmediately = false) {
-  if (!snapshot || !canControl() || !paths?.length) return;
+// Adds files and folders' media. Paths picked in a dialog pass the edit
+// taken before it opened.
+async function addMediaPaths(paths, { playImmediately = false, edit = queueEdit() } = {}) {
+  if (!snapshot || !canControl() || !paths?.length || edit.epoch !== roomEpoch) return;
   try {
     const expanded = hasBackend ? await invoke("ExpandMediaPaths", paths) : paths;
+    if (edit.epoch !== roomEpoch) return;
     if (!expanded.length) {
       showToast("No media files found there", "error");
       return;
     }
     const play = playImmediately && expanded.length === 1;
     const additions = expanded.map((source) => ({ id: "", label: basename(source), source, url: "", media: null }));
-    const count = await appendToPlaylist(additions, play);
+    const count = await appendToPlaylist(additions, edit, play);
+    if (count === null) return;
     showToast(play ? `Opening ${basename(expanded[0])}` : `${count} item${count === 1 ? "" : "s"} added to queue`);
   } catch (error) { showError(error); }
 }
@@ -2655,7 +2667,10 @@ async function openInvite(invite) {
 }
 
 async function chooseFiles(button) {
-  const task = async () => { await addMediaPaths(await invoke("ChooseMediaFiles")); };
+  const task = async () => {
+    const edit = queueEdit();
+    await addMediaPaths(await invoke("ChooseMediaFiles"), { edit });
+  };
   try {
     if (button) await withButtonLoading(button, task, "Adding");
     else await task();
@@ -3075,10 +3090,11 @@ $("add-playlist").onclick = async () => {
   button.classList.add("is-loading");
   button.querySelector("span").textContent = "Adding";
   input.disabled = true;
+  const edit = queueEdit();
   try {
     const info = await queueableYouTubeInfo(source);
     const label = info?.title || playlistSourceLabel(source);
-    await appendToPlaylist([{ id: "", label, source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
+    await appendToPlaylist([{ id: "", label, source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }], edit);
     input.value = "";
     streamDrawer.classList.add("hidden");
   } catch (error) {
@@ -3096,15 +3112,19 @@ $("add-playlist").onclick = async () => {
 
 $("add-folder").onclick = async () => {
   closePopovers();
+  const edit = queueEdit();
   try {
     const directory = await invoke("ChooseMediaDirectory");
     if (!directory) return;
-    await addMediaPaths([directory]);
+    await addMediaPaths([directory], { edit });
   } catch (error) { showError(error); }
 };
 $("clear-playlist").onclick = async () => {
   closePopovers();
-  if (await askConfirmation("Clear queue?", "This removes every item from the shared queue.", "Clear queue")) updatePlaylist([]).catch(showError);
+  // Clears the queue that was confirmed: if a friend added to it while the
+  // question was open, the server refuses rather than dropping their item.
+  const edit = queueEdit();
+  if (await askConfirmation("Clear queue?", "This removes every item from the shared queue.", "Clear queue")) replacePlaylist([], edit).catch(showError);
 };
 $("undo-playlist").onclick = async () => {
   closePopovers();
@@ -3112,14 +3132,10 @@ $("undo-playlist").onclick = async () => {
   catch (error) { showError(error); }
   void refreshUndo();
 };
-$("shuffle-playlist").onclick = () => {
-  closePopovers();
-  const items = playlistInputs(), selected = snapshot.playlist.selected, start = selected >= 0 ? selected + 1 : 0, tail = items.splice(start);
-  updatePlaylist([...items, ...shuffled(tail)], { basedOnScreen: true }).catch(showError);
-};
+$("shuffle-playlist").onclick = () => shufflePlaylist(true);
 $("playlist-more").onclick = (event) => { event.stopPropagation(); togglePopover($("playlist-menu"), $("playlist-more")); };
 $("save-playlist").onclick = () => { closePopovers(); copyText(snapshot.playlist.items.map((item) => item.url || item.label).join("\n"), "Playlist copied as text"); };
-$("shuffle-all").onclick = () => { closePopovers(); updatePlaylist(shuffled(playlistInputs()), { basedOnScreen: true }).catch(showError); };
+$("shuffle-all").onclick = () => shufflePlaylist(false);
 $("load-playlist-file").onclick = () => loadPlaylistFromFile();
 $("save-playlist-file").onclick = async () => { closePopovers(); try { const path = await invoke("SavePlaylistFile"); if (path) showToast("Queue saved"); } catch (error) { showError(error); } };
 $("spin-wheel").onclick = () => { closePopovers(); openWheelWindow(); };
@@ -4248,7 +4264,7 @@ document.addEventListener("contextmenu", (event) => {
       menuButton("Add URL…", act(() => { streamDrawer.classList.remove("hidden"); $("playlist-source").focus(); }), { disabled: !allowed }),
       menuSeparator(),
       menuButton("Spin the wheel", act(openWheelWindow), { disabled: !allowed || count < 2 }),
-      menuButton("Shuffle upcoming", act(() => $("shuffle-playlist").click()), { disabled: !allowed || count < 2 }),
+      menuButton("Shuffle upcoming", act(() => $("shuffle-playlist").click()), { disabled: !allowed || upcomingCount() < 2 }),
       menuButton("Shuffle entire queue", act(() => $("shuffle-all").click()), { disabled: !allowed || count < 2 }),
       menuSeparator(),
       menuButton("Load queue from file…", act(loadPlaylistFromFile), { disabled: !allowed }),
@@ -4353,14 +4369,15 @@ document.addEventListener("drop", async (event) => {
   if (draggedPlaylistIndex >= 0) return;
   const paths = [...(event.dataTransfer?.files || [])].map((file) => file.path).filter(Boolean);
   if (paths.length) {
-    await addMediaPaths(paths, Boolean(event.target.closest("#now-playing-drop")));
+    await addMediaPaths(paths, { playImmediately: Boolean(event.target.closest("#now-playing-drop")) });
     return;
   }
   const value = event.dataTransfer?.getData("text/uri-list") || event.dataTransfer?.getData("text/plain") || "";
   if (/^https?:\/\//i.test(value.trim()) && snapshot && canControl()) {
+    const edit = queueEdit();
     try {
       const source = value.trim(), info = await queueableYouTubeInfo(source);
-      await appendToPlaylist([{ id: "", label: info?.title || playlistSourceLabel(source), source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }]);
+      await appendToPlaylist([{ id: "", label: info?.title || playlistSourceLabel(source), source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }], edit);
     } catch (error) { showError(error); }
   }
 });
@@ -4368,7 +4385,7 @@ document.addEventListener("drop", async (event) => {
 function receiveFileDrop(paths, target) {
   dragDepth = 0;
   document.body.classList.remove("drag-active");
-  addMediaPaths(paths || [], target?.id === "now-playing-drop");
+  addMediaPaths(paths || [], { playImmediately: target?.id === "now-playing-drop" });
 }
 
 // Availability and streaming support change with the playlist or the

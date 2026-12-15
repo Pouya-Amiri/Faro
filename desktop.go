@@ -250,6 +250,12 @@ func (d *Desktop) SelectPlaylist(index int, itemID string) error {
 
 func (d *Desktop) SpinPlaylistWheel() error { return d.service.SpinPlaylistWheel() }
 
+// ShufflePlaylist shuffles the queue, or with upcoming only the items after
+// the selected one, as it was at revision.
+func (d *Desktop) ShufflePlaylist(upcoming bool, revision uint64) error {
+	return d.service.ShufflePlaylist(upcoming, revision)
+}
+
 func (d *Desktop) LocatePlaylistItem(itemID, source string) error {
 	return d.service.LocatePlaylistItem(itemID, source)
 }
