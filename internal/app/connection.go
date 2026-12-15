@@ -841,6 +841,16 @@ func (s *Service) LeaveRoom() {
 }
 
 func (s *Service) leaveRoom(keepHosted bool) {
+	if keepHosted {
+		// Save the queue as it is now: an edit still waiting to be written,
+		// and how far playback got, would otherwise be lost.
+		s.mu.RLock()
+		client := s.client
+		s.mu.RUnlock()
+		if client != nil {
+			s.saveHostedQueue(client)
+		}
+	}
 	s.Disconnect()
 	s.mu.Lock()
 	hosted := s.hosting

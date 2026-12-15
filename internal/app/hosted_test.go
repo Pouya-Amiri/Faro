@@ -71,11 +71,12 @@ func TestHostingARoomAgainKeepsItsInviteOwnerAndQueue(t *testing.T) {
 	if err := host.Seek(42); err != nil {
 		t.Fatal(err)
 	}
-	waitLong(t, "the queue was not kept", func() bool {
-		room, ok := host.resumableRoom(hostedRoomKey(request, false))
-		return ok && room.Queue != nil && room.Queue.Selected == 1 && room.Queue.Position >= 42
-	})
-	host.Shutdown() // quitting Faro
+	// Quitting straight away, before the delayed save of the queue, still
+	// keeps it.
+	host.Shutdown()
+	if room, ok := host.resumableRoom(hostedRoomKey(request, false)); !ok || room.Queue == nil || room.Queue.Selected != 1 || room.Queue.Position < 42 {
+		t.Fatalf("quitting did not keep the queue: %+v", room.Queue)
+	}
 
 	again := newHostService(t, state)
 	t.Cleanup(again.Shutdown)

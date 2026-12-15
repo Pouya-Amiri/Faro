@@ -100,6 +100,9 @@ func (s *Service) updateHostedRoom(key string, change func(*hostedRoom)) {
 }
 
 // markHostedRoomSeen records, while a room runs, that it is still hosted.
+// Its queue is saved along with it, because uninterrupted playback changes
+// nothing that would save it, and the position kept for a crash would
+// otherwise fall behind.
 func (s *Service) markHostedRoomSeen(key string, done <-chan struct{}) {
 	ticker := time.NewTicker(hostedSeenInterval)
 	defer ticker.Stop()
@@ -108,7 +111,12 @@ func (s *Service) markHostedRoomSeen(key string, done <-chan struct{}) {
 		case <-done:
 			return
 		case <-ticker.C:
-			s.updateHostedRoom(key, func(room *hostedRoom) { room.Seen = time.Now() })
+			s.mu.RLock()
+			client := s.client
+			s.mu.RUnlock()
+			if client == nil || !s.saveHostedQueue(client) {
+				s.updateHostedRoom(key, func(room *hostedRoom) { room.Seen = time.Now() })
+			}
 		}
 	}
 }
@@ -139,16 +147,23 @@ func (s *Service) keepHostedQueue(client *faroclient.Client) {
 		s.mu.Lock()
 		s.hostedQueueTimer = nil
 		s.mu.Unlock()
-		current, ok := s.ownHostedRoom(client)
-		if !ok {
-			return
-		}
-		snapshot := localClockSnapshot(client)
-		queue := &hostedQueue{Items: snapshot.Playlist.Items, Selected: snapshot.Playlist.Selected, Position: snapshot.Playback.PositionSeconds}
-		s.updateHostedRoom(current.key, func(room *hostedRoom) {
-			room.Queue, room.Seen = queue, time.Now()
-		})
+		s.saveHostedQueue(client)
 	})
+}
+
+// saveHostedQueue records the queue, and where playback is in it, of the
+// room this Faro hosts if client is in it, and reports whether it was.
+func (s *Service) saveHostedQueue(client *faroclient.Client) bool {
+	current, ok := s.ownHostedRoom(client)
+	if !ok {
+		return false
+	}
+	snapshot := localClockSnapshot(client)
+	queue := &hostedQueue{Items: snapshot.Playlist.Items, Selected: snapshot.Playlist.Selected, Position: snapshot.Playback.PositionSeconds}
+	s.updateHostedRoom(current.key, func(room *hostedRoom) {
+		room.Queue, room.Seen = queue, time.Now()
+	})
+	return true
 }
 
 // restoreHostedQueue brings back the queue of a room hosted again, paused
