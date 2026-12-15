@@ -892,7 +892,7 @@ func (s *Service) openAtRoomClock(client *faroclient.Client, source string) erro
 	s.mediaLoadMu.Lock()
 	defer s.mediaLoadMu.Unlock()
 	defer s.endLoad(load)
-	client, mediaPlayer, err := s.ensurePlayer(playerStartExplicit)
+	_, mediaPlayer, err := s.ensurePlayer(playerStartExplicit)
 	if err != nil {
 		return err
 	}

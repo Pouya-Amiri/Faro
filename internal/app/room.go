@@ -320,13 +320,8 @@ func itemFingerprint(item protocol.PlaylistItem) string {
 	return identity.Media.Fingerprint
 }
 
-// publishPaused tells the room to pause or resume at its current position.
-func publishPaused(client *faroclient.Client, paused bool) error {
-	return publishPausedFrom(client, paused, nil)
-}
-
-// publishPausedFrom is publishPaused that applies only if playback is still
-// at revision base, when given.
+// publishPausedFrom tells the room to pause or resume at its current
+// position, only if playback is still at revision base, when given.
 func publishPausedFrom(client *faroclient.Client, paused bool, base *uint64) error {
 	snapshot := localClockSnapshot(client)
 	return client.SetPlayback(protocol.PlaybackSet{
