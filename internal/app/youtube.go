@@ -10,8 +10,15 @@ import (
 	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
-// youtubeDetailsTimeout bounds filling in a queued link's details.
-const youtubeDetailsTimeout = 2 * time.Minute
+const (
+	// youtubeDetailsTimeout bounds filling in a queued link's details.
+	youtubeDetailsTimeout = 2 * time.Minute
+	// youtubeDetailLookups is how many queued links' details are looked up
+	// at once. Each lookup runs yt-dlp, a heavy process, and YouTube limits
+	// clients that ask too much at once, so a long playlist is worked
+	// through a few links at a time.
+	youtubeDetailLookups = 2
+)
 
 // errQueueUnchanged ends a queue edit that has nothing to change.
 var errQueueUnchanged = errors.New("queue unchanged")
@@ -74,7 +81,7 @@ func (s *Service) fillYouTubeDetails(client *faroclient.Client, items []protocol
 }
 
 func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source string) {
-	ctx, cancel := context.WithTimeout(s.root, youtubeDetailsTimeout)
+	ctx, cancel := context.WithCancel(s.root)
 	defer cancel()
 	// Leaving the room ends the wait; another room has another queue.
 	go func() {
@@ -84,8 +91,16 @@ func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source 
 		case <-ctx.Done():
 		}
 	}()
-	info, err := s.youtube.Inspect(ctx, source)
-	if err != nil || ctx.Err() != nil {
+	select {
+	case s.youtubeDetailSlots <- struct{}{}:
+		defer func() { <-s.youtubeDetailSlots }()
+	case <-ctx.Done():
+		return
+	}
+	inspectCtx, cancelInspect := context.WithTimeout(ctx, youtubeDetailsTimeout)
+	defer cancelInspect()
+	info, err := s.youtube.Inspect(inspectCtx, source)
+	if err != nil || inspectCtx.Err() != nil {
 		return
 	}
 	duration := info.Duration

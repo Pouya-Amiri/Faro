@@ -260,6 +260,7 @@ type Service struct {
 	attachedPlayer        bool
 	startPlayer           func(context.Context, ConnectionRequest) (player.Player, error)
 	youtube               youtubeResolver
+	youtubeDetailSlots    chan struct{} // see fillYouTubeDuration
 	sources               map[string]localCopy
 	substitutes           map[string]substitute
 	// timeline maps the room's timeline onto what the player shows, and
@@ -320,7 +321,7 @@ func New(root context.Context, sink EventSink) *Service {
 	}
 	return &Service{
 		root: root, sink: sink, sources: make(map[string]localCopy), substitutes: make(map[string]substitute), startPlayer: startPlayer, log: func(string, ...any) {},
-		youtube: youtube.NewResolver(), youtubeQualities: make(map[string]int), sponsorBlock: true, autoOffer: true,
+		youtube: youtube.NewResolver(), youtubeDetailSlots: make(chan struct{}, youtubeDetailLookups), youtubeQualities: make(map[string]int), sponsorBlock: true, autoOffer: true,
 		streamFactory: tailcattransport.Factory{}, streamCapabilities: make(map[string]string),
 		streamFailures: make(map[failureKey]*streamFailure),
 	}
