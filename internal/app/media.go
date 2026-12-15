@@ -520,7 +520,7 @@ func (s *Service) AppendPlaylist(inputs []PlaylistInput, play bool) (int, error)
 			}
 		}
 	}
-	err = s.editPlaylist(client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+	err = s.editPlaylist(client, true, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		return append(items, additions...), nil
 	})
 	if err != nil {
@@ -543,7 +543,7 @@ func (s *Service) RemovePlaylistItem(itemID string) error {
 	if err != nil {
 		return err
 	}
-	return s.editPlaylist(client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+	return s.editPlaylist(client, true, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		return slices.DeleteFunc(items, func(item protocol.PlaylistItem) bool { return item.ID == itemID }), nil
 	})
 }
@@ -555,7 +555,7 @@ func (s *Service) MovePlaylistItem(itemID, targetID string) error {
 	if err != nil {
 		return err
 	}
-	return s.editPlaylist(client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+	return s.editPlaylist(client, true, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		from := slices.IndexFunc(items, func(item protocol.PlaylistItem) bool { return item.ID == itemID })
 		to := slices.IndexFunc(items, func(item protocol.PlaylistItem) bool { return item.ID == targetID })
 		if from < 0 || to < 0 {
@@ -574,7 +574,9 @@ const playlistEditAttempts = 5
 // editPlaylist applies change to the latest queue and publishes it on the
 // condition that the queue has not changed meanwhile. When it has, the edit
 // is redone on the newer queue, so an edit is never lost to another one.
-func (s *Service) editPlaylist(client *faroclient.Client, change func([]protocol.PlaylistItem) ([]protocol.PlaylistItem, error)) error {
+// An undoable edit is one the user made; details Faro fills in by itself
+// are not, so undo still undoes the user's last edit.
+func (s *Service) editPlaylist(client *faroclient.Client, undoable bool, change func([]protocol.PlaylistItem) ([]protocol.PlaylistItem, error)) error {
 	for attempt := 1; ; attempt++ {
 		playlist := client.Snapshot().Playlist
 		items := make([]protocol.PlaylistItem, 0, len(playlist.Items)+1)
@@ -587,7 +589,11 @@ func (s *Service) editPlaylist(client *faroclient.Client, change func([]protocol
 			return err
 		}
 		revision := playlist.Revision
-		err = s.publishPlaylist(client, items, &revision, playlist.Items)
+		var before []protocol.PlaylistItem
+		if undoable {
+			before = playlist.Items
+		}
+		err = s.publishPlaylist(client, items, &revision, before)
 		var commandErr *faroclient.CommandError
 		if err == nil || !errors.As(err, &commandErr) || commandErr.Code != protocol.ErrorPlaylistConflict || attempt == playlistEditAttempts {
 			return err

@@ -202,7 +202,7 @@ func TestQueueEditsAreRebasedInsteadOfOverwritingOthers(t *testing.T) {
 	// The guest's edit is computed from a queue the host changes before the
 	// edit is published, so the server rejects it and it is redone.
 	attempts := 0
-	err = guest.editPlaylist(guest.client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+	err = guest.editPlaylist(guest.client, true, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		attempts++
 		if attempts == 1 {
 			if _, err := host.AppendPlaylist([]PlaylistInput{url("four")}, false); err != nil {

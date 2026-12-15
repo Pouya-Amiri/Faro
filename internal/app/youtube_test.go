@@ -61,6 +61,15 @@ func TestQueuedYouTubeLinkGetsItsDetailsLater(t *testing.T) {
 		t.Fatalf("filling in the duration changed the item: %#v", items[0])
 	}
 
+	// Filling in details is not an edit of the user's: undo still undoes
+	// adding the link.
+	if err := s.UndoPlaylist(); err != nil {
+		t.Fatal(err)
+	}
+	if items = client.Snapshot().Playlist.Items; len(items) != 0 {
+		t.Fatalf("undo did not remove the added link: %#v", items)
+	}
+
 	// A link queued with its duration and channel is not looked up again.
 	before := resolver.inspects.Load()
 	if _, err := s.AppendPlaylist([]PlaylistInput{{Label: "Known", Source: link + "2", Channel: "Quick channel", DurationSeconds: 30}}, false); err != nil {
@@ -70,7 +79,7 @@ func TestQueuedYouTubeLinkGetsItsDetailsLater(t *testing.T) {
 	if resolver.inspects.Load() != before {
 		t.Fatal("a link with known details was inspected again")
 	}
-	if items = client.Snapshot().Playlist.Items; len(items) != 2 || items[1].Channel != "Quick channel" {
+	if items = client.Snapshot().Playlist.Items; len(items) != 1 || items[0].Channel != "Quick channel" {
 		t.Fatalf("the channel given when queueing was not kept: %#v", items)
 	}
 }

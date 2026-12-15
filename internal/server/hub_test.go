@@ -444,6 +444,39 @@ func TestPlaylistMutationCancelsActiveWheel(t *testing.T) {
 	}
 }
 
+// Filling in queued items' details keeps the same items in the same order;
+// it is not an edit, so a spin goes on and still selects its winner.
+func TestPlaylistDetailsUpdateKeepsActiveWheel(t *testing.T) {
+	h := newHub(1, 2)
+	joined, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Ada", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []protocol.PlaylistItem{
+		{ID: "one", Label: "One", URL: "https://example.com/one.mp4"},
+		{ID: "two", Label: "Two", URL: "https://example.com/two.mp4"},
+	}
+	if err := h.setPlaylist(joined.participant, protocol.PlaylistSet{Items: items}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.spinPlaylistWheel(joined.participant); err != nil {
+		t.Fatal(err)
+	}
+	wheel := cloneWheel(joined.room.wheel)
+	detailed := slices.Clone(items)
+	detailed[0].Channel = "A channel"
+	if err := h.setPlaylist(joined.participant, protocol.PlaylistSet{Items: detailed}); err != nil {
+		t.Fatal(err)
+	}
+	if joined.room.wheel == nil {
+		t.Fatal("filling in details cancelled the wheel")
+	}
+	h.finishPlaylistWheel(joined.room.state.ID, wheel.ID)
+	if joined.room.wheel != nil || joined.room.playlist.Selected != wheel.Winner {
+		t.Fatalf("the wheel did not select its winner: selected %d, want %d", joined.room.playlist.Selected, wheel.Winner)
+	}
+}
+
 func TestStreamOffersAndSecretsAreCapabilityScoped(t *testing.T) {
 	policy := &protocol.MediaStreamPolicy{MaxOffersPerParticipant: 4, MaxViewersPerOffer: 5, GrantTTLSeconds: 120}
 	h := newHub(1, 4, policy)

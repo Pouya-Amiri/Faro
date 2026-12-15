@@ -93,7 +93,7 @@ func (s *Service) fillYouTubeDuration(client *faroclient.Client, itemID, source 
 		// A live broadcast's duration is not its length.
 		duration = 0
 	}
-	err = s.editPlaylist(client, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+	err = s.editPlaylist(client, false, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
 		for index := range items {
 			item := &items[index]
 			if item.ID != itemID {

@@ -65,7 +65,9 @@ func (s *Service) CanUndoPlaylist() bool {
 }
 
 // UndoPlaylist puts the queue back as it was before this participant's
-// last edit, provided nobody changed it since.
+// last edit, provided nobody changed it since. Undoing brings back which
+// items the queue held and their order; items still in it keep their
+// latest details, such as a duration found after the edit.
 func (s *Service) UndoPlaylist() error {
 	client, err := s.connected()
 	if err != nil {
@@ -76,8 +78,20 @@ func (s *Service) UndoPlaylist() error {
 	if !ok {
 		return errUndoStale
 	}
+	current := make(map[string]protocol.PlaylistItem, len(playlist.Items))
+	for _, item := range playlist.Items {
+		current[item.ID] = item
+	}
+	items := make([]protocol.PlaylistItem, len(edit.before))
+	for index, item := range edit.before {
+		if latest, ok := current[item.ID]; ok {
+			item = latest
+		}
+		item.Media = cloneStreamMedia(item.Media)
+		items[index] = item
+	}
 	revision := playlist.Revision
-	if err := s.publishPlaylist(client, clonePlaylistItems(edit.before), &revision, nil); err != nil {
+	if err := s.publishPlaylist(client, items, &revision, nil); err != nil {
 		var commandErr *faroclient.CommandError
 		if errors.As(err, &commandErr) && commandErr.Code == protocol.ErrorPlaylistConflict {
 			return errUndoStale

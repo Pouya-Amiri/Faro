@@ -438,7 +438,14 @@ func (h *hub) setPlaylist(p *participant, request protocol.PlaylistSet) error {
 		h.mu.Unlock()
 		return invalid(protocol.ErrorPlaylistConflict, "the queue changed while you were editing it; try again")
 	}
-	cancelled := cancelWheelLocked(r, "The queue changed before the spin finished")
+	// A change that keeps the same items in the same order only fills in
+	// their details, such as a video's duration found after it was queued.
+	// Nobody edited the queue, so a spin goes on and the room is not told.
+	detailsOnly := slices.EqualFunc(r.playlist.Items, items, func(a, b protocol.PlaylistItem) bool { return a.ID == b.ID })
+	var cancelled *protocol.PlaylistWheel
+	if !detailsOnly {
+		cancelled = cancelWheelLocked(r, "The queue changed before the spin finished")
+	}
 	selectedID := ""
 	var previousItem *protocol.PlaylistItem
 	if r.playlist.Selected >= 0 && r.playlist.Selected < len(r.playlist.Items) {
@@ -447,6 +454,9 @@ func (h *hub) setPlaylist(p *participant, request protocol.PlaylistSet) error {
 		previousItem = &item
 	}
 	r.playlist.Revision++
+	if r.wheel != nil {
+		r.wheel.PlaylistRevision = r.playlist.Revision
+	}
 	r.playlist.Items = items
 	r.playlist.Selected = -1
 	if selectedID != "" {
@@ -477,7 +487,9 @@ func (h *hub) setPlaylist(p *participant, request protocol.PlaylistSet) error {
 	if selectionChanged {
 		broadcast(recipients, protocol.TypePlaybackUpdated, playback)
 	}
-	broadcast(recipients, protocol.TypeActivityMessage, activityMessage(p.state.ID, p.state.Name, protocol.ActivityPlaylistUpdated, 0, 0, "", len(playlist.Items)))
+	if !detailsOnly {
+		broadcast(recipients, protocol.TypeActivityMessage, activityMessage(p.state.ID, p.state.Name, protocol.ActivityPlaylistUpdated, 0, 0, "", len(playlist.Items)))
+	}
 	h.mu.Unlock()
 	return nil
 }
