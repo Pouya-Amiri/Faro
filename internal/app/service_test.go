@@ -1718,8 +1718,17 @@ func TestSelectedFileIsSharedAutomaticallyWithParticipantsWithoutIt(t *testing.T
 		t.Fatal("automatic sharing overrode an explicit stop")
 	}
 
-	// With the preference off nothing is shared.
+	// Turning the preference off withdraws the automatic offer at once, and
+	// afterwards nothing is shared.
+	if err := host.SelectPlaylist(1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SelectPlaylist(0, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the file was not shared again on a new selection", offering)
 	host.SetAutoOfferEnabled(false)
+	waitFor("turning automatic sharing off left the automatic offer up", func() bool { return !offering() })
 	if err := host.SelectPlaylist(1, ""); err != nil {
 		t.Fatal(err)
 	}

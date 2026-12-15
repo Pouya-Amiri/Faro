@@ -89,15 +89,16 @@ func (s *Service) planAutoOffer(client *faroclient.Client) (autoOfferPlan, bool)
 }
 
 // scheduleAutoOffer withdraws an automatic offer that no longer matches the
-// selection and (re)arms the timer that shares the selected file.
+// selection or the preference and (re)arms the timer that shares the
+// selected file. Offers the user made explicitly are left alone.
 func (s *Service) scheduleAutoOffer(ctx context.Context, client *faroclient.Client) {
 	s.mu.RLock()
-	staleAuto := s.streamOfferAuto && s.streamOfferID != "" && s.client == client
-	offeredItem := s.streamOfferItemID
+	activeAuto := s.streamOfferAuto && s.streamOfferID != "" && s.client == client
+	enabled, offeredItem := s.autoOffer, s.streamOfferItemID
 	s.mu.RUnlock()
-	if staleAuto {
+	if activeAuto {
 		selected := client.Snapshot().Playlist
-		if selected.Selected < 0 || selected.Selected >= len(selected.Items) || selected.Items[selected.Selected].ID != offeredItem {
+		if !enabled || selected.Selected < 0 || selected.Selected >= len(selected.Items) || selected.Items[selected.Selected].ID != offeredItem {
 			go func() {
 				s.streamOfferMu.Lock()
 				defer s.streamOfferMu.Unlock()
