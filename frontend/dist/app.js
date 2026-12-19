@@ -1000,7 +1000,8 @@ function render() {
   }
 
   updateRateControl(playback.rate || 1);
-  renderParticipants(media);
+  const selectedMedia = snapshot.playlist.items?.[snapshot.playlist.selected]?.media;
+  renderParticipants(selectedMedia?.fingerprint ? selectedMedia : media);
   renderPlaylist();
   renderServerStatus();
   renderConnectionInfo();
@@ -1692,7 +1693,10 @@ function renderParticipants(referenceMedia) {
   const list = $("participants");
   if (!list || !snapshot) return;
   if ($("people-count")) $("people-count").textContent = snapshot.participants.length;
-  const key = JSON.stringify([snapshot.selfId, me?.role, bansAvailable, referenceMedia?.fingerprint || "", snapshot.participants.map((person) => [person.id, person.name, person.role, person.media?.fingerprint || ""])]);
+  const key = JSON.stringify([
+    snapshot.selfId, me?.role, bansAvailable, Boolean(referenceMedia), referenceMedia?.fingerprint,
+    snapshot.participants.map(person => [person.id, person.name, person.role, person.media?.fingerprint, Boolean(person.media)])
+  ]);
   if (key === participantsRenderKey && list.childElementCount === snapshot.participants.length) return;
   participantsRenderKey = key;
 
@@ -1703,7 +1707,13 @@ function renderParticipants(referenceMedia) {
 
     const avatar = document.createElement("span");
     avatar.className = "avatar-badge";
-    avatar.textContent = person.name.slice(0, 1).toUpperCase();
+    // Keep a person's color stable as others enter and leave.
+    if (person.id !== snapshot.selfId) {
+      let hue = 0;
+      for (const char of person.id) hue = (hue * 31 + char.charCodeAt(0) * 137) % 360;
+      avatar.style.setProperty("--avatar-ink", `light-dark(hsl(${hue} 58% 32%), hsl(${hue} 78% 79%))`);
+    }
+    avatar.textContent = String.fromCodePoint(person.name.codePointAt(0) ?? 63).toUpperCase();
 
     const details = document.createElement("div");
     details.className = "participant-details";
@@ -1711,14 +1721,30 @@ function renderParticipants(referenceMedia) {
     const name = document.createElement("span");
     name.className = "participant-name";
     name.textContent = person.id === snapshot.selfId ? `${person.name} (you)` : person.name;
-
+    name.title = name.textContent;
     const meta = document.createElement("span");
     meta.className = "participant-status";
-    const mediaState = !person.media ? "no media" : referenceMedia && person.media.fingerprint !== referenceMedia.fingerprint ? "different media" : "synced";
-    meta.textContent = `${capitalize(person.role)} · ${mediaState}`;
-
+    meta.textContent = capitalize(person.role);
     details.append(name, meta);
-    item.append(avatar, details);
+
+    const state = document.createElement("span");
+    state.className = "participant-media";
+    // Matching fingerprints describe the media, not remote playback drift.
+    if (!person.media) {
+      state.textContent = "No media";
+      if (referenceMedia) state.classList.add("missing");
+    } else if (!referenceMedia?.fingerprint || !person.media.fingerprint) {
+      state.textContent = "Loaded";
+    } else if (person.media.fingerprint === referenceMedia.fingerprint) {
+      state.textContent = "Matched";
+      state.title = "The loaded media matches the room’s media";
+      state.classList.add("matched");
+    } else {
+      state.textContent = "Different media";
+      state.title = "The loaded media differs from the room’s media";
+      state.classList.add("missing");
+    }
+    item.append(avatar, details, state);
 
     if (participantActions(person).length) {
       const more = document.createElement("button");
@@ -1851,14 +1877,26 @@ function renderPlaylist() {
 
   const list = $("playlist");
   if (draggedPlaylistIndex >= 0) return;
+  const selectedFingerprint = items[snapshot.playlist.selected]?.media?.fingerprint;
+  const loaded = selectedFingerprint && snapshot.participants.some(person => person.media?.fingerprint === selectedFingerprint);
+  const playbackLabel = !loaded ? "Selected" : snapshot.playback.paused ? "Paused" : "Playing";
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
     youtubePlaying, youtubeMaxHeight(), precache,
     snapshot.participants.map((person) => [person.id, person.name, person.availableMedia])
   ]);
-  if (key === playlistRenderKey && list.childElementCount === items.length) return;
+  if (key === playlistRenderKey && list.childElementCount === items.length) {
+    const current = list.querySelector(".queue-playback");
+    if (current && current.textContent !== playbackLabel) current.textContent = playbackLabel;
+    return;
+  }
   playlistRenderKey = key;
+  // Older servers may not publish availability. Show counts only once reported.
+  const reports = snapshot.participants.some(person => person.availableMedia?.length);
+  const others = snapshot.participants.filter(person => person.id !== snapshot.selfId)
+    .map(person => ({ name: person.name, files: new Set(person.availableMedia) }));
+  const ownOffer = snapshot.streamOffers?.find(offer => offer.providerId === snapshot.selfId);
   list.replaceChildren(...items.map((item, index) => {
     const row = document.createElement("li");
     row.className = `queue-item ${index === snapshot.playlist.selected ? "active" : ""}`;
@@ -1880,8 +1918,11 @@ function renderPlaylist() {
 
     const label = document.createElement("span");
     label.className = "queue-title";
+    label.id = `queue-title-${index}`;
     label.textContent = item.label;
-    label.title = item.label;
+    const length = item.media?.live ? "Live" : item.media?.durationSeconds ? formatTime(item.media.durationSeconds) : "";
+    const size = !item.url && item.media?.sizeBytes > 0 ? formatBytes(item.media.sizeBytes) : "";
+    label.title = [item.label, [length, size].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
 
     const local = item.url || availability[item.id];
     const receiving = streamState.state === "active" && (snapshot.streamOffers || []).some((offer) => offer.id === streamState.offerId && offer.media?.fingerprint === item.media?.fingerprint);
@@ -1890,11 +1931,23 @@ function renderPlaylist() {
     row.classList.toggle("needs-file", !local && !receiving && !fromFriend);
     const status = document.createElement("span");
     status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
-    status.textContent = item.url ? "Online video" : local ? "Ready to watch" : receiving ? "Watching shared file"
+    const source = isYouTubeURL(item.url) ? "YouTube" : "Online video";
+    status.textContent = item.url ? source : local ? "Local file" : receiving ? "Watching shared file"
       : friend?.state === "sharing" ? `Streams from ${friend.name}`
       : friend?.state === "full" ? `${friend.name}'s share is full`
       : friend?.state === "has" ? `${friend.name} has it`
       : "Choose a local copy";
+    const itemOwnOffer = item.media?.fingerprint && ownOffer?.media?.fingerprint === item.media.fingerprint ? ownOffer : null;
+    if (itemOwnOffer) {
+      status.textContent = itemOwnOffer.viewerCount ? `Sharing · ${itemOwnOffer.viewerCount} watching` : "Sharing with room";
+      status.title = "Sharing your copy with the room";
+    } else if (local && !item.url && item.media?.fingerprint && reports && others.length && !substitutes[item.id]) {
+      const missing = others.filter(person => !person.files.has(item.media.fingerprint));
+      const total = others.length + 1;
+      const copies = total - missing.length;
+      status.textContent = missing.length ? `File confirmed for ${copies} of ${total}` : "Everyone has the file";
+      status.title = missing.length ? `No matching copy reported by ${missing.map(person => person.name).join(", ")}` : "Everyone has a matching copy";
+    }
     if (friend) status.title = {
       sharing: `${friend.name} is sharing this file; it streams to you when it plays.`,
       full: `${friend.name} is sharing this file with as many people as they allow. It streams to you once a place frees up, or locate your own copy.`,
@@ -1907,7 +1960,7 @@ function renderPlaylist() {
       status.title = "Plays in place of the queue's file, kept in sync with the room. Only you play it; it is never shared.";
     }
     const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
-    if (playingQuality) status.textContent = `Online video · ${playingQuality}`;
+    if (playingQuality) status.textContent = `${source} · ${playingQuality}`;
     const cacheLabel = precacheLabel(item);
     if (cacheLabel) {
       const cache = precache[item.id];
@@ -1927,6 +1980,12 @@ function renderPlaylist() {
     // The channel follows the status on the line under the title.
     const subline = document.createElement("span");
     subline.className = "queue-subline";
+    if (index === snapshot.playlist.selected && isPlaylistItemPlayable(item) && !row.classList.contains("needs-file")) {
+      const playback = document.createElement("span");
+      playback.className = "queue-playback";
+      playback.textContent = playbackLabel;
+      subline.append(playback);
+    }
     subline.append(status);
     if (item.channel) {
       const channel = document.createElement("span");
@@ -1939,7 +1998,7 @@ function renderPlaylist() {
 
     const duration = document.createElement("span");
     duration.className = "queue-duration";
-    duration.textContent = item.media?.durationSeconds ? formatTime(item.media.durationSeconds) : "--:--";
+    duration.textContent = length || "--:--";
 
     const actions = document.createElement("div");
     actions.className = "queue-row-actions";
@@ -1962,8 +2021,6 @@ function renderPlaylist() {
     if (!local && item.media) {
       actions.append(actionButton("Locate file", () => locateItem(item.id), false, "Choose your matching copy"));
     }
-    const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
-    const itemOwnOffer = ownOffer?.media?.fingerprint === item.media?.fingerprint ? ownOffer : null;
     if (itemOwnOffer) {
       actions.append(actionButton("Stop sharing", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")), false, `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
     } else if (local && !item.url && streamingAvailable && friendsMissing(item.media) && !ownOffer) {
@@ -1972,6 +2029,9 @@ function renderPlaylist() {
     if (isPlaylistItemPlayable(item) && index !== snapshot.playlist.selected) actions.append(actionButton("Play", () => playPlaylist(index), !allowed, "Play now"));
     actions.append(actionButton("×", () => removePlaylistItem(item.id), !allowed, "Remove from queue"));
 
+    for (const button of actions.children) {
+      button.setAttribute("aria-describedby", label.id);
+    }
     row.append(handle, indexBadge, metaCol, duration, actions);
 
     // Double-clicking a row does what its Play button does. Double-clicks on
