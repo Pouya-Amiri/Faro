@@ -16,8 +16,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// defaultWindowBackground matches the dark theme's --bg token.
-var defaultWindowBackground = application.NewRGB(24, 24, 26)
+// defaultWindowBackground matches Midnight's --panel-alt token.
+var defaultWindowBackground = application.NewRGB(0x17, 0x20, 0x30)
 
 var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 

@@ -70,8 +70,9 @@ body:not([data-platform="mac"]) ::-webkit-scrollbar-corner { background: transpa
 body:not([data-platform="mac"]) ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 10px;
-  background: var(--line-strong) padding-box;
+  background: transparent padding-box;
 }
+body:not([data-platform="mac"]) :is(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: var(--line-strong); }
 body:not([data-platform="mac"]) ::-webkit-scrollbar-thumb:hover { background-color: var(--line-hover); }
 
 /* A fixed-size window should not rubber-band its panes. */

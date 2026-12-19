@@ -219,7 +219,7 @@ const playIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true">
 const pauseIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>';
 
 const defaultPreferences = {
-  theme: "system", compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
+  theme: "midnight", textScale: 100, compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
   pauseOnLeave: false, endOfFile: "stop", sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
   playerArgs: "", publicHost: "localhost", listenAddress: ":8999"
 };
@@ -490,13 +490,16 @@ function applyPreferences() {
     themeIcon.innerHTML = isDark ? sunIcon : moonIcon;
   }
   rememberWindowBackground();
-  if ($("theme-select")) {
-    $("theme-select").value = preferences.theme;
-    $("theme-select")._syncCustomSelect?.();
+  for (const option of document.querySelectorAll("[data-theme-option]")) {
+    option.setAttribute("aria-pressed", String(option.dataset.themeOption === preferences.theme));
   }
+  root.style.setProperty("--text-scale", String(preferences.textScale / 100));
+  $("text-scale").value = String(preferences.textScale);
+  $("text-scale")._syncCustomSelect?.();
   if ($("compact-mode")) $("compact-mode").checked = Boolean(preferences.compact);
   if ($("reduce-motion")) $("reduce-motion").checked = Boolean(preferences.reduceMotion);
   if ($("skip-seconds")) $("skip-seconds").value = preferences.skipSeconds;
+  if ($("settings-dialog").open) renderShortcuts();
   document.querySelectorAll(".skip-num").forEach((node) => {
     const label = String(preferences.skipSeconds);
     if (node.textContent !== label) node.textContent = label;
@@ -909,8 +912,14 @@ async function startPrecache(item) {
   refreshPrecache();
 }
 
-function precacheLabel(item) {
-  const cache = precache[item.id];
+async function cancelPrecache(id) {
+  try {
+    await invoke("CancelPrecache", id);
+    showToast("Precache cancelled");
+  } finally { await refreshPrecache(); }
+}
+
+function precacheLabel(cache) {
   if (!cache) return "";
   const percent = `${Math.floor((Number(cache.progress) || 0) * 100)}%`;
   if (cache.state === "running") return `Precaching · ${percent}`;
@@ -937,6 +946,7 @@ async function refreshYouTubeSupport() {
   try { youtubeSupport = { ytDlp: "", runtime: "", problem: "", ...(await invoke("YouTubeSupport")) }; }
   catch (_) { return; }
   const hint = $("stream-input-hint");
+  updateStreamHint();
   hint.classList.toggle("warning", Boolean(youtubeSupport.problem));
   hint.replaceChildren(youtubeSupport.problem ? `${errorText(youtubeSupport.problem)}.` : `YouTube links play through yt-dlp with ${youtubeSupport.runtime}.`);
   if (youtubeSupport.problem) {
@@ -965,7 +975,7 @@ function render() {
   const media = me?.media || snapshot.participants.find((person) => person.media)?.media;
   // Position and speed are not shared in a live broadcast; only play/pause.
   const live = Boolean(media?.live);
-  for (const id of ["pause", "position", "back-ten", "forward-ten", "add-file", "empty-add-file", "add-stream-btn", "add-playlist", "shuffle-playlist", "shuffle-all", "load-playlist-file", "clear-playlist", "spin-wheel", "wheel-spin-again", "previous-media", "next-media"]) setDisabled(id, !allowed);
+  for (const id of ["pause", "position", "back-ten", "forward-ten", "add-file", "empty-add-file", "empty-url", "empty-playlist", "source-files", "source-folder", "source-playlist", "add-folder", "add-stream-btn", "add-playlist", "shuffle-playlist", "shuffle-all", "load-playlist-file", "clear-playlist", "spin-wheel", "wheel-spin-again", "previous-media", "next-media"]) setDisabled(id, !allowed);
   setDisabled("add-playlist", !allowed || addingPlaylistURL);
   if (live) for (const id of ["back-ten", "forward-ten"]) setDisabled(id, true);
 
@@ -1692,7 +1702,7 @@ function renderParticipants(referenceMedia) {
   const me = self();
   const list = $("participants");
   if (!list || !snapshot) return;
-  if ($("people-count")) $("people-count").textContent = snapshot.participants.length;
+  for (const id of ["compact-count", "people-count"]) $(id).textContent = snapshot.participants.length;
   const key = JSON.stringify([
     snapshot.selfId, me?.role, bansAvailable, Boolean(referenceMedia), referenceMedia?.fingerprint,
     snapshot.participants.map(person => [person.id, person.name, person.role, person.media?.fingerprint, Boolean(person.media)])
@@ -1831,10 +1841,21 @@ function renderRoomModeButton() {
 
 function roomModeMenuItems() {
   const owner = self()?.role === "owner";
-  const items = playbackModes.map(([mode, label]) => menuButton(label, () => {
-    closePopovers();
-    invoke("SetRoomMode", mode).catch(showError);
-  }, { checked: snapshot.room.mode === mode, disabled: !owner }));
+  const items = [menuHeading("Who can control playback?")];
+  for (const [mode] of playbackModes) {
+    const everyone = mode === "collaborative";
+    const button = menuButton(everyone ? "Everyone" : "Host and moderators", () => {
+      closePopovers();
+      invoke("SetRoomMode", mode).catch(showError);
+    }, { checked: snapshot.room.mode === mode, disabled: !owner });
+    button.setAttribute("role", "menuitemradio");
+    button.setAttribute("aria-checked", String(snapshot.room.mode === mode));
+    const description = document.createElement("small");
+    description.textContent = everyone ? "Anyone can play, seek or edit the queue." : "Others can watch and chat.";
+    button.querySelector(".menu-label").append(description);
+    button.classList.add("permission-choice");
+    items.push(button);
+  }
   const bans = canManageBans() ? snapshot.room.bans || [] : [];
   if (bans.length) {
     items.push(menuSeparator(), menuHeading(`Banned · ${bans.length}`), ...bans.map((ban) => menuButton(`Lift ban on ${ban.name}`, () => {
@@ -1864,6 +1885,9 @@ let playlistRenderKey = "";
 function renderPlaylist() {
   if (!snapshot) return;
   const allowed = canControl(), items = snapshot.playlist.items || [];
+  if (!allowed) setMediaDrawer(false);
+  if (!items.length) $("empty-hint").textContent = allowed
+    ? "Drop a file or folder here, or choose a source." : "The host or a moderator can add media.";
   $("playlist-count").textContent = items.length;
   $("playlist-empty").classList.toggle("hidden", items.length > 0);
   $("undo-playlist").disabled = !allowed || !canUndoPlaylist;
@@ -1883,12 +1907,21 @@ function renderPlaylist() {
   const key = JSON.stringify([
     items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
-    youtubePlaying, youtubeMaxHeight(), precache,
+    // Progress changes in place so a download cannot steal focus from a row.
+    youtubePlaying, youtubeMaxHeight(), Object.entries(precache).map(([id, cache]) => [id, cache.state, cache.error]),
     snapshot.participants.map((person) => [person.id, person.name, person.availableMedia])
   ]);
   if (key === playlistRenderKey && list.childElementCount === items.length) {
     const current = list.querySelector(".queue-playback");
     if (current && current.textContent !== playbackLabel) current.textContent = playbackLabel;
+    for (const meter of list.querySelectorAll(".precache-progress")) {
+      const cache = precache[meter.closest(".queue-item").dataset.id];
+      const progress = Number(cache.progress) || 0;
+      if (meter.value === progress) continue;
+      meter.value = progress;
+      const status = meter.previousElementSibling;
+      if (!status.classList.contains("missing")) status.textContent = precacheLabel(cache);
+    }
     return;
   }
   playlistRenderKey = key;
@@ -1961,14 +1994,15 @@ function renderPlaylist() {
     }
     const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
     if (playingQuality) status.textContent = `${source} · ${playingQuality}`;
-    const cacheLabel = precacheLabel(item);
+    const cache = precache[item.id];
+    const cacheLabel = precacheLabel(cache);
+    const caching = cache?.state === "running" || cache?.state === "waiting";
     if (cacheLabel) {
-      const cache = precache[item.id];
       status.textContent = cache.state === "done" ? `${status.textContent} · Precached` : cacheLabel;
       status.title = cache.state === "failed" ? cache.error || "" : cache.state === "waiting"
         ? "Continues when a friend shares the file, or once the file streams here"
         : cache.state === "done" ? "Saved on this device; plays without streaming" : "Saving to this device";
-      if (cache.state === "running" || cache.state === "waiting") status.className = "queue-status-tag available";
+      if (caching) status.className = "queue-status-tag available";
     }
     if (isYouTubeURL(item.url) && youtubeSupport.problem) {
       row.classList.add("needs-file");
@@ -1987,6 +2021,13 @@ function renderPlaylist() {
       subline.append(playback);
     }
     subline.append(status);
+    if (caching) {
+      const meter = document.createElement("progress");
+      meter.className = "precache-progress";
+      meter.setAttribute("aria-label", `Precaching ${item.label}`);
+      meter.value = Number(cache.progress) || 0;
+      subline.append(meter);
+    }
     if (item.channel) {
       const channel = document.createElement("span");
       channel.className = "queue-channel";
@@ -2027,6 +2068,9 @@ function renderPlaylist() {
       actions.append(actionButton("Share file", () => invoke("OfferPlaylistStream", item.id).then(() => showToast("Sharing started; friends without the file will connect automatically")).catch(showError), false, "Automatically stream your copy to friends who need it"));
     }
     if (isPlaylistItemPlayable(item) && index !== snapshot.playlist.selected) actions.append(actionButton("Play", () => playPlaylist(index), !allowed, "Play now"));
+    if (caching) {
+      actions.append(actionButton("Cancel precache", () => cancelPrecache(item.id), false, "Cancel precache"));
+    }
     actions.append(actionButton("×", () => removePlaylistItem(item.id), !allowed, "Remove from queue"));
 
     for (const button of actions.children) {
@@ -2241,6 +2285,10 @@ function actionButton(label, action, disabled = false, title = "") {
     button.classList.add("queue-action-icon", "queue-action-danger");
     button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M18 7l-1 13H7L6 7M10 11v5M14 11v5"/></svg>';
     button.setAttribute("aria-label", title || "Remove from queue");
+  } else if (label === "Cancel precache") {
+    button.classList.add("queue-action-icon");
+    button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>';
+    button.setAttribute("aria-label", title);
   } else if (label === "Play") {
     button.classList.add("queue-action-icon");
     button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6V6Z" fill="currentColor" stroke="none"/></svg>';
@@ -2628,14 +2676,29 @@ async function copyText(value, success) {
   try {
     if (wails?.Clipboard) await wails.Clipboard.SetText(value);
     else await navigator.clipboard.writeText(value);
-    showToast(success);
+    if (success) showToast(success);
     return true;
   } catch (error) { showError(error); return false; }
 }
 
+let inviteTimer;
+function resetInviteButton() {
+  clearTimeout(inviteTimer);
+  $("copy-invite").classList.remove("copied");
+  $("copy-invite").querySelector("span").textContent = "Copy invite";
+  $("settings-copy-invite").textContent = "Copy Invite";
+}
+
 async function copyInvite() {
+  const epoch = roomEpoch;
   try {
-    await copyText(await invoke("ParticipantInvite"), "Invite link copied");
+    const invite = (hosted.running && hosted.shareInvite) || await invoke("ParticipantInvite");
+    if (epoch !== roomEpoch || !await copyText(invite) || epoch !== roomEpoch) return;
+    clearTimeout(inviteTimer);
+    $("copy-invite").classList.add("copied");
+    $("copy-invite").querySelector("span").textContent = "Invite copied";
+    $("settings-copy-invite").textContent = "✓ Invite copied";
+    inviteTimer = setTimeout(resetInviteButton, 2000);
   } catch (error) { showError(error); }
 }
 
@@ -2933,6 +2996,10 @@ async function openPlayer() {
 }
 
 function closeRoomView() {
+  resetInviteButton();
+  setMediaDrawer(false);
+  $("playlist-source").value = "";
+  updateStreamHint();
   roomEpoch++;
   roomOpen = false;
   playerOpen = false;
@@ -3061,8 +3128,7 @@ if ($("connection-btn")) {
 if ($("stats-open-session")) {
   $("stats-open-session").onclick = () => {
     closePopovers();
-    document.querySelectorAll("[data-settings]").forEach((node) => node.classList.toggle("active", node.dataset.settings === "session"));
-    document.querySelectorAll("[data-page]").forEach((page) => page.classList.toggle("hidden", page.dataset.page !== "session"));
+    document.querySelector('[data-settings="session"]').click();
     openPreferences();
   };
 }
@@ -3122,23 +3188,48 @@ $("playback-rate").onchange = (event) => {
 $("previous-media").onclick = () => playPlaylist(snapshot.playlist.selected - 1);
 $("next-media").onclick = () => playPlaylist(snapshot.playlist.selected + 1);
 
-$("copy-invite").onclick = () => hosted.running && hosted.shareInvite ? copyText(hosted.shareInvite, "Invite copied") : copyInvite();
+$("copy-invite").onclick = copyInvite;
 $("settings-copy-invite").onclick = () => $("copy-invite").click();
 $("stop-server").onclick = () => { closePopovers(); leaveRoomWithConfirmation().catch(showError); };
 
 // Playlist wiring
-$("add-file").onclick = () => chooseFiles($("add-file"));
-$("empty-add-file").onclick = () => chooseFiles($("empty-add-file"));
-
 const streamDrawer = $("stream-drawer");
-$("add-stream-btn").onclick = () => {
-  streamDrawer.classList.toggle("hidden");
-  if (!streamDrawer.classList.contains("hidden")) {
+function setMediaDrawer(open) {
+  streamDrawer.classList.toggle("hidden", !open);
+  $("add-file").setAttribute("aria-expanded", String(open));
+  if (open) {
     $("playlist-source").focus();
     void refreshYouTubeSupport();
   }
+}
+$("add-file").onclick = () => setMediaDrawer(streamDrawer.classList.contains("hidden"));
+$("empty-add-file").onclick = () => chooseFiles($("empty-add-file"));
+$("empty-url").onclick = () => setMediaDrawer(true);
+$("empty-playlist").onclick = loadPlaylistFromFile;
+$("source-files").onclick = () => { setMediaDrawer(false); chooseFiles(); };
+$("source-folder").onclick = () => { setMediaDrawer(false); $("add-folder").click(); };
+$("source-playlist").onclick = () => { setMediaDrawer(false); loadPlaylistFromFile(); };
+$("add-stream-btn").onclick = () => $("playlist-source").focus();
+$("close-stream-drawer").onclick = () => { setMediaDrawer(false); $("add-file").focus(); };
+function updateStreamHint() {
+  $("stream-input-hint").classList.toggle("hidden", !isYouTubeURL($("playlist-source").value) || !youtubeSupport.problem);
+}
+$("playlist-source").oninput = updateStreamHint;
+$("playlist-source").onkeydown = event => {
+  if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); $("add-playlist").click(); }
 };
-$("close-stream-drawer").onclick = () => streamDrawer.classList.add("hidden");
+$("collapse-panels").onclick = () => {
+  const collapsed = document.querySelector(".workspace-grid").classList.toggle("panels-collapsed");
+  $("collapse-panels").setAttribute("aria-expanded", String(!collapsed));
+  $("collapse-panels").title = collapsed ? "Show room panels" : "Collapse room panels";
+};
+for (const tab of document.querySelectorAll(".compact-panels [data-panel]")) {
+  tab.onclick = () => {
+    tab.closest(".inspector-card").dataset.panel = tab.dataset.panel;
+    for (const other of tab.parentElement.querySelectorAll("[data-panel]")) other.setAttribute("aria-pressed", String(other === tab));
+    if (tab.dataset.panel === "chat") $("chat").scrollTop = $("chat").scrollHeight;
+  };
+}
 
 $("add-playlist").onclick = async () => {
   const source = $("playlist-source").value.trim();
@@ -3156,7 +3247,8 @@ $("add-playlist").onclick = async () => {
     const label = info?.title || playlistSourceLabel(source);
     await appendToPlaylist([{ id: "", label, source, url: "", channel: info?.channel || "", media: null, durationSeconds: Number(info?.duration) || 0 }], edit);
     input.value = "";
-    streamDrawer.classList.add("hidden");
+    updateStreamHint();
+    setMediaDrawer(false);
   } catch (error) {
     showError(error);
     if (isYouTubeURL(source)) void refreshYouTubeSupport();
@@ -3472,6 +3564,7 @@ document.addEventListener("keydown", (event) => {
 }, true);
 function openPreferences() {
   if (!$("settings-dialog").open) hydrateSettingsPlayer();
+  renderShortcuts();
   renderConnectionInfo();
   void refreshTrayStatus();
   void refreshQuitConfirmation();
@@ -3479,13 +3572,105 @@ function openPreferences() {
 }
 $("open-settings").onclick = openPreferences;
 $("settings-dialog").addEventListener("click", (event) => { if (event.target === $("settings-dialog")) $("settings-dialog").close(); });
-document.querySelectorAll("[data-settings]").forEach((button) => {
-  button.onclick = () => {
-    document.querySelectorAll("[data-settings]").forEach((node) => node.classList.toggle("active", node === button));
-    document.querySelectorAll("[data-page]").forEach((page) => page.classList.toggle("hidden", page.dataset.page !== button.dataset.settings));
-    if (button.dataset.settings === "legal") loadLegalInfo();
-    if (button.dataset.settings === "youtube") void showYouTubePreferences();
-  };
+const settingsSearch = $("settings-search");
+const settingsResults = $("settings-results");
+const settingsTabs = [...document.querySelectorAll("[data-settings]")];
+const settingsPages = [...document.querySelectorAll("[data-page]")];
+const shortcutModifier = document.body.dataset.platform === "mac" ? "⌘" : "Ctrl + ";
+settingsSearch.placeholder = `Search settings    ${shortcutModifier}K`;
+
+function renderShortcuts() {
+  const commands = [
+    ["Play or pause", "Space"],
+    [`Skip back or forward ${preferences.skipSeconds} seconds`, "← / →"],
+    ["Decrease or increase speed", "< / >"],
+    ["Choose media files", shortcutModifier + "O"],
+    ["Open preferences", shortcutModifier + ","],
+    ["Search preferences", shortcutModifier + "K"],
+    ["Navigate a menu", "↑ / ↓ / Home / End"],
+    ["Close a menu or dialog", "Esc"]
+  ];
+  $("shortcut-list").replaceChildren(...commands.map(([label, keys]) => {
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    name.textContent = label;
+    const value = document.createElement("dd");
+    const key = document.createElement("kbd");
+    key.textContent = keys;
+    value.append(key);
+    row.append(name, value);
+    return row;
+  }));
+}
+
+function showSettingsPage(tab) {
+  settingsSearch.value = "";
+  settingsResults.classList.add("hidden");
+  settingsResults.replaceChildren();
+  for (const button of settingsTabs) button.classList.toggle("active", button === tab);
+  for (const page of settingsPages) page.classList.toggle("hidden", page.dataset.page !== tab.dataset.settings);
+  settingsResults.parentElement.scrollTop = 0;
+  if (tab.dataset.settings === "legal") loadLegalInfo();
+  if (tab.dataset.settings === "youtube") void showYouTubePreferences();
+}
+for (const tab of settingsTabs) tab.onclick = () => showSettingsPage(tab);
+
+settingsSearch.oninput = () => {
+  const words = settingsSearch.value.trim().toLowerCase().split(/\s+/);
+  if (!words[0]) {
+    settingsResults.classList.add("hidden");
+    settingsResults.replaceChildren();
+    const active = settingsTabs.find(tab => tab.classList.contains("active"));
+    settingsPages.find(page => page.dataset.page === active.dataset.settings).classList.remove("hidden");
+    return;
+  }
+  settingsResults.replaceChildren();
+  settingsResults.classList.remove("hidden");
+  settingsResults.parentElement.scrollTop = 0;
+  for (const page of settingsPages) {
+    page.classList.add("hidden");
+    const tab = settingsTabs.find(button => button.dataset.settings === page.dataset.page);
+    const category = tab.textContent.trim();
+    const seen = new Set();
+    for (const node of page.querySelectorAll("h3, .form-label, .checkbox-content strong, dt, [data-theme-option], .btn, .session-info-list span")) {
+      if (node.closest(".hidden:not([data-page])")) continue;
+      const title = node.textContent.trim();
+      const text = [category, title, node.closest(".checkbox-row")?.textContent].join(" ").toLowerCase();
+      if (!title || seen.has(title) || !words.every(word => text.includes(word))) continue;
+      seen.add(title);
+      const result = document.createElement("button");
+      result.type = "button";
+      result.className = "pref-nav-btn";
+      result.textContent = `${category}  ›  ${title}`;
+      result.onclick = () => {
+        showSettingsPage(tab);
+        const target = node.closest(".form-group, .checkbox-row") || node;
+        if (!target.isConnected) return;
+        target.scrollIntoView({ block: "center" });
+        if (!target.matches("button")) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+      };
+      settingsResults.append(result);
+    }
+  }
+  if (!settingsResults.childElementCount) settingsResults.textContent = "No matching settings";
+};
+settingsSearch.onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    settingsResults.querySelector("button")?.click();
+  } else if (event.key === "Escape" && settingsSearch.value) {
+    event.stopPropagation();
+    event.preventDefault();
+    settingsSearch.value = "";
+    settingsSearch.oninput();
+  }
+};
+$("settings-dialog").addEventListener("close", () => {
+  if (settingsSearch.value) {
+    settingsSearch.value = "";
+    settingsSearch.oninput();
+  }
 });
 
 // YouTube sign-in. yt-dlp uses the YouTube cookies of a browser the user is
@@ -4112,7 +4297,10 @@ function cycleTheme() {
   savePreferences({ theme: next });
 }
 $("welcome-theme").onclick = cycleTheme;
-$("theme-select").onchange = (event) => savePreferences({ theme: event.target.value });
+for (const option of document.querySelectorAll("[data-theme-option]")) {
+  option.onclick = () => savePreferences({ theme: option.dataset.themeOption });
+}
+$("text-scale").onchange = event => savePreferences({ textScale: Number(event.target.value) });
 $("compact-mode").onchange = (event) => savePreferences({ compact: event.target.checked });
 $("reduce-motion").onchange = (event) => savePreferences({ reduceMotion: event.target.checked });
 $("skip-seconds").onchange = (event) => savePreferences({ skipSeconds: Math.max(1, Math.min(120, Number(event.target.value) || 10)) });
@@ -4159,6 +4347,27 @@ const systemThemeChanged = () => {
 // compositor was redrawing the window, which showed up as flashing.
 if (systemThemeQuery.addEventListener) systemThemeQuery.addEventListener("change", systemThemeChanged);
 else systemThemeQuery.addListener?.(systemThemeChanged);
+
+// These paths are fixed UI icons. Queue titles stay in textContent.
+const queueIcons = {
+  play: "M6 4l13 8-13 8Z",
+  save: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  stop: "M5 5h14v14H5Z",
+  file: "M3 6h7l2 2h9v12H3Z",
+  share: "M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4",
+  up: "M12 20V4m-7 7 7-7 7 7",
+  down: "M12 4v16m-7-7 7 7 7-7",
+  copy: "M9 9h11v11H9ZM5 15H4V4h11v1",
+  link: "M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2m4-4 2-2a4 4 0 0 0-6-6l-2 2",
+  remove: "M4 7h16M9 7V4h6v3M18 7l-1 13H7L6 7M10 11v5M14 11v5"
+};
+
+function queueMenuButton(icon, ...args) {
+  const button = menuButton(...args);
+  button.classList.add("queue-option");
+  button.querySelector(".menu-check").innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${queueIcons[icon]}"/></svg>`;
+  return button;
+}
 
 function showContextMenu(event, items) {
   const menu = $("context-menu");
@@ -4221,27 +4430,30 @@ document.addEventListener("contextmenu", (event) => {
       task(current);
     };
     const controls = [selectedHere
-      ? menuButton("Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
-      : menuButton("Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
+      ? queueMenuButton("play", "Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
+      : queueMenuButton("play", "Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
     const cache = precache[item.id];
-    if (cache?.state === "running" || cache?.state === "waiting") controls.push(menuButton("Cancel precache", () => { closePopovers(); invoke("CancelPrecache", item.id).then(() => showToast("Precache cancelled")).catch(showError).finally(refreshPrecache); }));
-    else if (cache?.state === "done") controls.push(menuButton("Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
-    else if (canPrecache(item)) controls.push(menuButton("Precache", () => { closePopovers(); startPrecache(item); }));
-    if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
+    if (cache?.state === "running" || cache?.state === "waiting") controls.push(queueMenuButton("stop", "Cancel precache", () => { closePopovers(); cancelPrecache(item.id).catch(showError); }));
+    else if (cache?.state === "done") controls.push(queueMenuButton("remove", "Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
+    else if (canPrecache(item)) controls.push(queueMenuButton("save", "Precache on this device", () => { closePopovers(); startPrecache(item); }));
+    if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
     if (!item.url && item.media && substitutes[item.id]) controls.push(
-      menuButton("Sync your file…", () => { closePopovers(); openSubstituteDialog(item.id); }),
-      menuButton(`Stop using "${substitutes[item.id].name}"`, () => { closePopovers(); removeSubstitute(item.id); }));
-    else if (!item.url && item.media && !availability[item.id]) controls.push(menuButton("Play from a different file…", () => { closePopovers(); useSubstitute(item.id); }));
+      queueMenuButton("file", "Sync your file…", () => { closePopovers(); openSubstituteDialog(item.id); }),
+      queueMenuButton("stop", `Stop using "${substitutes[item.id].name}"`, () => { closePopovers(); removeSubstitute(item.id); }));
+    else if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Play from a different file…", () => { closePopovers(); useSubstitute(item.id); }));
     const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
-    if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(menuButton("Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
-    else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(menuButton("Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));
+    if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(queueMenuButton("stop", "Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
+    else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(queueMenuButton("share", "Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));
     controls.push(
-      menuButton("Move up", at((current) => current > 0 && movePlaylistItem(item.id, snapshot.playlist.items[current - 1].id)), { disabled: !canControl() || index === 0 }),
-      menuButton("Move down", at((current) => current < snapshot.playlist.items.length - 1 && movePlaylistItem(item.id, snapshot.playlist.items[current + 1].id)), { disabled: !canControl() || index === snapshot.playlist.items.length - 1 }),
-      menuButton("Copy title", () => { closePopovers(); copyText(item.label, "Title copied"); }),
-      menuButton("Remove from queue", at(() => removePlaylistItem(item.id)), { disabled: !canControl(), danger: true })
+      menuSeparator(),
+      queueMenuButton("up", "Move up", at((current) => current > 0 && movePlaylistItem(item.id, snapshot.playlist.items[current - 1].id)), { disabled: !canControl() || index === 0 }),
+      queueMenuButton("down", "Move down", at((current) => current < snapshot.playlist.items.length - 1 && movePlaylistItem(item.id, snapshot.playlist.items[current + 1].id)), { disabled: !canControl() || index === snapshot.playlist.items.length - 1 }),
+      menuSeparator(),
+      queueMenuButton("copy", "Copy title", () => { closePopovers(); copyText(item.label, "Title copied"); }),
+      menuSeparator(),
+      queueMenuButton("remove", "Remove from queue", at(() => removePlaylistItem(item.id)), { disabled: !canControl(), danger: true })
     );
-    if (item.url) controls.splice(controls.length - 1, 0, menuButton("Copy video URL", () => { closePopovers(); copyText(item.url, "URL copied"); }));
+    if (item.url) controls.splice(controls.length - 2, 0, queueMenuButton("link", "Copy video URL", () => { closePopovers(); copyText(item.url, "URL copied"); }));
     showContextMenu(event, controls);
     return;
   }
@@ -4321,7 +4533,7 @@ document.addEventListener("contextmenu", (event) => {
       ...copySelection,
       menuButton("Add media files…", act(() => chooseFiles()), { disabled: !allowed, hint: "Ctrl+O" }),
       menuButton("Add folder…", act(() => $("add-folder").click()), { disabled: !allowed }),
-      menuButton("Add URL…", act(() => { streamDrawer.classList.remove("hidden"); $("playlist-source").focus(); }), { disabled: !allowed }),
+      menuButton("Add URL…", act(() => { setMediaDrawer(true); }), { disabled: !allowed }),
       menuSeparator(),
       menuButton("Spin the wheel", act(openWheelWindow), { disabled: !allowed || count < 2 }),
       menuButton("Shuffle upcoming", act(() => $("shuffle-playlist").click()), { disabled: !allowed || upcomingCount() < 2 }),
@@ -4538,6 +4750,15 @@ document.addEventListener("keydown", (event) => {
     else if ($("update-dialog").open) $("update-dialog").close();
     else if ($("wheel-dialog").open) dismissWheelWindow();
     else if ($("settings-dialog").open) $("settings-dialog").close();
+    else if (!streamDrawer.classList.contains("hidden")) $("close-stream-drawer").click();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && snapshot &&
+      !document.querySelector("dialog[open]:not(#settings-dialog)") && !openPopover()) {
+    event.preventDefault();
+    if (!$("settings-dialog").open) openPreferences();
+    settingsSearch.focus();
+    settingsSearch.select();
     return;
   }
   // Playback shortcuts belong to the room view, not to an open dialog or menu,
