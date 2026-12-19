@@ -737,6 +737,13 @@
 
                 <section data-page="general" class="pref-page hidden">
                   <div class="pref-section-head"><h3>General</h3></div>
+                  <label class="checkbox-row" for="confirm-end-room">
+                    <input id="confirm-end-room" class="form-checkbox" type="checkbox" checked />
+                    <span class="checkbox-content">
+                      <strong>Ask before ending a hosted room</strong>
+                      <small>Confirm before stopping your room when you leave or quit.</small>
+                    </span>
+                  </label>
                   <label id="close-to-tray-row" class="checkbox-row hidden" for="close-to-tray">
                     <input id="close-to-tray" class="form-checkbox" type="checkbox" />
                     <span class="checkbox-content">
@@ -1112,26 +1119,28 @@
           </form>
         </dialog>
 
-        <dialog id="confirm-dialog" class="desktop-modal compact-modal">
-          <form method="dialog" class="modal-shell compact-modal-shell">
-            <header class="modal-header">
-              <div class="modal-title-group">
-                <h2 id="confirm-title">Confirm</h2>
-                <span id="confirm-message" class="modal-subtitle"></span>
-              </div>
-            </header>
-            <footer class="modal-footer">
-              <label id="confirm-remember-row" class="confirm-remember hidden" for="confirm-remember">
-                <input id="confirm-remember" class="form-checkbox" type="checkbox" />
-                <span id="confirm-remember-label">Don't ask again</span>
-              </label>
-              <button id="confirm-cancel" class="btn btn-secondary" value="cancel">Cancel</button>
-              <button id="confirm-accept" class="btn btn-danger" value="accept">Continue</button>
-            </footer>
-          </form>
-        </dialog>
-
       </section>
+
+      <!-- Also used when closing Faro from the connection screen. -->
+      <dialog id="confirm-dialog" class="desktop-modal compact-modal" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <form method="dialog" class="modal-shell compact-modal-shell">
+          <header class="modal-header">
+            <div class="modal-title-group">
+              <h2 id="confirm-title">Confirm</h2>
+              <span id="confirm-message" class="modal-subtitle"></span>
+            </div>
+          </header>
+          <footer class="modal-footer">
+            <label id="confirm-remember-row" class="confirm-remember hidden" for="confirm-remember">
+              <input id="confirm-remember" class="form-checkbox" type="checkbox" />
+              <span id="confirm-remember-label">Don't ask again</span>
+            </label>
+            <button id="confirm-cancel" class="btn btn-secondary" value="cancel">Cancel</button>
+            <button id="confirm-tray" class="btn btn-primary hidden" value="tray">Keep in tray</button>
+            <button id="confirm-accept" class="btn btn-danger" value="accept">Continue</button>
+          </footer>
+        </form>
+      </dialog>
 
       <!-- Software update. Outside both views so it opens from either. -->
       <dialog id="update-dialog" class="desktop-modal update-modal" aria-labelledby="update-title" aria-describedby="update-subtitle">

@@ -96,8 +96,21 @@ func (c *trayController) askClose() bool {
 	if repeated {
 		return false
 	}
-	c.app.Event.Emit("faro:ask-close", nil)
+	c.app.Event.Emit("faro:ask-close", map[string]bool{
+		"hosting": c.desktop.service != nil && c.desktop.service.ServerStatus().Running,
+	})
 	return true
+}
+
+// CancelWindowClose resets the fallback timers when the user explicitly
+// dismisses a question. A subsequent close is a new request.
+func (d *Desktop) CancelWindowClose() {
+	if d.tray == nil {
+		return
+	}
+	d.tray.confirmMu.Lock()
+	d.tray.closeAsked, d.tray.confirmAsked = time.Time{}, time.Time{}
+	d.tray.confirmMu.Unlock()
 }
 
 // CloseWindow carries out the answer to the first-close question: keep
@@ -122,7 +135,8 @@ func (d *Desktop) CloseWindow(keepInTray, remember bool) error {
 		d.tray.window.Hide()
 		return nil
 	}
-	d.tray.requestQuit()
+	// The first-close dialog already confirmed the effect on the room.
+	d.tray.quit()
 	return nil
 }
 

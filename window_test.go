@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -178,5 +179,13 @@ func TestLaunchInviteFindsAClickedOrGivenInvite(t *testing.T) {
 	directory := t.TempDir()
 	if got := launchPaths([]string{"--join", directory}, ""); len(got) != 0 {
 		t.Fatalf("the value of --join was taken for a file: %q", got)
+	}
+}
+
+func TestCancelWindowCloseResetsRepeatedRequestGuard(t *testing.T) {
+	desktop := &Desktop{tray: &trayController{closeAsked: time.Now(), confirmAsked: time.Now()}}
+	desktop.CancelWindowClose()
+	if !desktop.tray.closeAsked.IsZero() || !desktop.tray.confirmAsked.IsZero() {
+		t.Fatal("cancelling must let the next close or quit ask again")
 	}
 }

@@ -219,7 +219,7 @@ const playIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true">
 const pauseIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>';
 
 const defaultPreferences = {
-  theme: "midnight", textScale: 100, compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
+  theme: "midnight", confirmEndRoom: true, textScale: 100, compact: false, reduceMotion: false, skipSeconds: 10, wheelSound: true,
   pauseOnLeave: false, endOfFile: "stop", sponsorBlock: true, autoOffer: true, chatOverlay: true, streamCacheLimit: 0, checkUpdates: true, youtubeQualities: {}, youtubeMaxHeight: 0, ytDlpNoticeDismissed: "", name: "", player: "mpv", executable: "",
   playerArgs: "", publicHost: "localhost", listenAddress: ":8999"
 };
@@ -496,6 +496,7 @@ function applyPreferences() {
   root.style.setProperty("--text-scale", String(preferences.textScale / 100));
   $("text-scale").value = String(preferences.textScale);
   $("text-scale")._syncCustomSelect?.();
+  $("confirm-end-room").checked = preferences.confirmEndRoom;
   if ($("compact-mode")) $("compact-mode").checked = Boolean(preferences.compact);
   if ($("reduce-motion")) $("reduce-motion").checked = Boolean(preferences.reduceMotion);
   if ($("skip-seconds")) $("skip-seconds").value = preferences.skipSeconds;
@@ -2770,9 +2771,9 @@ async function openInvite(invite) {
   try { server = new URL(invite).host; } catch (_) {}
   if (snapshot) {
     const switching = await askConfirmation("Join another room?",
-      `Faro was opened with an invite to a room${server ? ` on ${server}` : ""}. Leave this room to join it?`,
-      "Leave and Join", { danger: false });
-    if (!switching || !(await confirmLeaveRoom())) return;
+      `Faro was opened with an invite to a room${server ? ` on ${server}` : ""}. ${hosted.running ? endRoomMessage() : "Leave this room to join it?"}`,
+      hosted.running ? "End room and join" : "Leave and join");
+    if (!switching) return;
     await leaveRoom();
   }
   switchConnectMode("join");
@@ -2930,11 +2931,12 @@ function askConfirmation(title, message, acceptLabel = "Continue", { remember = 
 }
 
 // askChoice shows the shared question dialog and resolves with "accept",
-// "cancel", or "" when it was dismissed with Escape.
-function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Cancel", remember = false, rememberLabel = "Don't ask again", danger = true } = {}) {
+// "cancel", "tray" for the first-close choice, or "" on dismissal.
+function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Cancel", remember = false, rememberLabel = "Don't ask again", danger = true, tray = false } = {}) {
   const dialog = $("confirm-dialog");
-  // Only one question at a time; a newer one answers the older with "no".
-  if (dialog.open) dialog.close("cancel");
+  // Never treat dismissal as a secondary action (e.g. replacing the queue).
+  if (dialog.open) return Promise.resolve("");
+  $("confirm-tray").classList.toggle("hidden", !tray);
   $("confirm-remember").checked = false;
   $("confirm-remember-row").classList.toggle("hidden", !remember);
   $("confirm-remember-label").textContent = rememberLabel;
@@ -2951,10 +2953,21 @@ function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Ca
   return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
 }
 
-// Leaving a room this Faro hosts stops its server and disconnects everyone.
-async function confirmLeaveRoom() {
-  if (!hosted.running) return true;
-  return askConfirmation("End the room?", "You are hosting this room. Leaving ends it for everyone watching, and its invites stop working.", "End room");
+function endRoomMessage() {
+  const others = (snapshot?.participants || []).filter(person => person.id !== snapshot.selfId);
+  if (!others.length) return "This stops hosting the room.";
+  if (others.length > 2) return `All ${others.length} other participants will be disconnected.`;
+  return `${others.map(person => person.name).join(" and ")} will be disconnected.`;
+}
+
+async function confirmLeaveRoom(quitting = false) {
+  if (!preferences.confirmEndRoom || (!quitting && !hosted.running)) return true;
+  const answer = await askChoice(quitting ? "End the room and quit Faro?" : "End the room?",
+    endRoomMessage(), { acceptLabel: quitting ? "End room and quit" : "End room",
+      cancelLabel: "Stay in room", remember: true, rememberLabel: "Don’t ask again for hosted rooms" });
+  if (answer !== "accept") return false;
+  if ($("confirm-remember").checked) savePreferences({ confirmEndRoom: false });
+  return true;
 }
 
 async function leaveRoomWithConfirmation() {
@@ -4300,6 +4313,7 @@ $("welcome-theme").onclick = cycleTheme;
 for (const option of document.querySelectorAll("[data-theme-option]")) {
   option.onclick = () => savePreferences({ theme: option.dataset.themeOption });
 }
+$("confirm-end-room").onchange = event => savePreferences({ confirmEndRoom: event.target.checked });
 $("text-scale").onchange = event => savePreferences({ textScale: Number(event.target.value) });
 $("compact-mode").onchange = (event) => savePreferences({ compact: event.target.checked });
 $("reduce-motion").onchange = (event) => savePreferences({ reduceMotion: event.target.checked });
@@ -4746,7 +4760,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     // Only the topmost dialog closes; the confirmation sits above the others.
     event.preventDefault();
-    if ($("confirm-dialog").open) $("confirm-dialog").close("cancel");
+    if ($("confirm-dialog").open) $("confirm-dialog").close("");
     else if ($("update-dialog").open) $("update-dialog").close();
     else if ($("wheel-dialog").open) dismissWheelWindow();
     else if ($("settings-dialog").open) $("settings-dialog").close();
@@ -4774,6 +4788,16 @@ document.addEventListener("keydown", (event) => {
   if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === ">" || event.key === "<")) { event.preventDefault(); stepPlaybackRate(event.key === ">" ? 1 : -1); }
 });
 
+function cancelWindowClose() {
+  return invoke("CancelWindowClose").catch(showError);
+}
+
+async function pauseBeforeQuit() {
+  if (preferences.pauseOnLeave && snapshot && canControl() && !snapshot.playback.paused) {
+    try { await invoke("SetPaused", true); } catch (_) {}
+  }
+}
+
 if (wails?.Events) {
   wails.Events.On("faro:event", (event) => receive(event.data));
   wails.Events.On("faro:file-drop", (event) => receiveFileDrop(event.data?.paths, event.data?.target));
@@ -4790,25 +4814,31 @@ void collectLaunchInvite(); });
   // false once the user has turned the question off.
   // The first time the window is closed, ask whether Faro keeps running in
   // the tray. Escape leaves the window open.
-  wails.Events.On("faro:ask-close", async () => {
-    const answer = await askChoice("Keep Faro running in the background?",
-      "Faro can stay in the system tray when its window closes, so rooms, hosting and shared files keep running. You can change this later in Preferences.",
-      { acceptLabel: "Keep in tray", cancelLabel: "Quit Faro", remember: true, rememberLabel: "Remember my choice", danger: false });
-    if (!answer) return;
-    invoke("CloseWindow", answer === "accept", $("confirm-remember").checked).then(() => refreshTrayStatus()).catch(showError);
+  wails.Events.On("faro:ask-close", async (event) => {
+    const hosting = event.data?.hosting ?? hosted.running;
+    const consequence = hosting ? `Quitting ends the room. ${endRoomMessage()}`
+      : snapshot ? "Quitting takes you out of this room." : "Quitting stops Faro.";
+    const answer = await askChoice("Close Faro?",
+      `Keep Faro in the tray to continue running in the background. ${consequence}`,
+      { acceptLabel: hosting ? "End room and quit" : "Quit Faro", tray: true,
+        remember: true, rememberLabel: "Remember my window close choice" });
+    if (answer !== "accept" && answer !== "tray") return cancelWindowClose();
+    const remember = $("confirm-remember").checked;
+    if (answer === "accept") await pauseBeforeQuit();
+    invoke("CloseWindow", answer === "tray", remember).then(refreshTrayStatus).catch(showError);
   });
   wails.Events.On("faro:confirm-quit", async (event) => {
     const hosting = Boolean(event.data?.hosting);
     if (event.data?.ask !== false) {
-      const quit = await askConfirmation("Quit Faro?", hosting
-        ? "You are hosting this room. Quitting closes it for everyone watching until you host it again: within a day, it comes back with the same invite and its queue, and friends rejoin on their own."
-        : "Quitting takes you out of the room.", "Quit", { remember: true });
-      if (!quit) return;
-      if ($("confirm-remember").checked) await setConfirmQuit(false).catch(showError);
+      if (hosting) {
+        if (!await confirmLeaveRoom(true)) return cancelWindowClose();
+      } else {
+        const quit = await askConfirmation("Quit Faro?", "Quitting takes you out of the room.", "Quit", { remember: true });
+        if (!quit) return cancelWindowClose();
+        if ($("confirm-remember").checked) await setConfirmQuit(false).catch(showError);
+      }
     }
-    if (preferences.pauseOnLeave && canControl() && snapshot && !snapshot.playback.paused) {
-      try { await invoke("SetPaused", true); } catch (_) {}
-    }
+    await pauseBeforeQuit();
     invoke("Quit").catch(showError);
   });
 }
