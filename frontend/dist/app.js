@@ -1935,12 +1935,18 @@ function renderPlaylist() {
   const others = snapshot.participants.filter(person => person.id !== snapshot.selfId)
     .map(person => ({ name: person.name, files: new Set(person.availableMedia) }));
   const ownOffer = snapshot.streamOffers?.find(offer => offer.providerId === snapshot.selfId);
-  // Items before the selected one fold away under "Earlier"; the rest sit
-  // under "Up next". Without a selection the queue is one plain list.
-  const earlierCount = selected > 0 ? selected : 0;
+  // Watched items fold away under "Watched" at the top. Those still ahead of
+  // the selected item stay in place, since the queue plays them in order;
+  // without a selection every watched item folds.
+  const folded = (item, index) => Boolean(item.watched) && (selected < 0 || index < selected);
+  const watched = items.filter(folded);
   const rows = [];
-  if (earlierCount) rows.push(queueFold(items.slice(0, earlierCount)));
+  if (watched.length) {
+    rows.push(queueFold(watched));
+    items.forEach((item, index) => { if (folded(item, index)) rows.push(queueRow(item, index)); });
+  }
   items.forEach((item, index) => {
+    if (folded(item, index)) return;
     if (selected >= 0 && index === selected + 1) rows.push(queueSection("Up next"));
     rows.push(queueRow(item, index));
   });
@@ -1951,8 +1957,9 @@ function renderPlaylist() {
     const row = document.createElement("li");
     row.className = "queue-item";
     row.classList.toggle("active", isCurrent);
-    row.classList.toggle("earlier", index < earlierCount);
-    row.hidden = index < earlierCount && !queueEarlierExpanded;
+    const inFold = folded(item, index);
+    row.classList.toggle("watched", inFold);
+    row.hidden = inFold && !queueWatchedExpanded;
     row.draggable = false;
     row.dataset.index = String(index);
     row.dataset.id = item.id;
@@ -2028,7 +2035,7 @@ function renderPlaylist() {
       detail = youtubeSupport.ytDlp ? "Needs Deno or Node.js to play here" : "Needs yt-dlp to play here";
       detailTitle = youtubeSupport.problem;
     }
-    row.classList.toggle("needs-file", needsFile);
+    row.classList.toggle("needs-file", needsFile && !inFold);
     const saving = caching && !youtubeBlocked;
     if (saving) row.dataset.caching = "";
     const showPlayback = isCurrent && isPlaylistItemPlayable(item) && !needsFile;
@@ -2036,6 +2043,7 @@ function renderPlaylist() {
     const subline = document.createElement("span");
     subline.className = "queue-subline";
     if (showPlayback) subline.append(textSpan("queue-playback", playbackLabel));
+    else if (item.watched && !inFold) subline.append(textSpan("queue-watched", "Watched"));
     if (source) subline.append(textSpan("queue-source", source));
     if (detail) {
       const status = textSpan(`queue-status-tag${tone ? ` tone-${tone}` : ""}`, detail);
@@ -2076,7 +2084,10 @@ function renderPlaylist() {
     const hover = document.createElement("div");
     hover.className = "queue-hover-actions";
     actions.append(hover);
-    if (itemOwnOffer) {
+    // A watched item needs no fixing; its actions stay on hover and in its menu.
+    if (inFold) {
+      // Nothing at rest.
+    } else if (itemOwnOffer) {
       actions.append(fixButton("Stop sharing", "stop", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")),
         `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
     } else if (local && !item.url && streamingAvailable && friendsMissing(item.media) && !ownOffer) {
@@ -2126,25 +2137,25 @@ function renderPlaylist() {
   }
 }
 
-let queueEarlierExpanded = false;
+let queueWatchedExpanded = false;
 
-function queueFold(earlier) {
+function queueFold(watched) {
   const fold = document.createElement("li");
   fold.className = "queue-fold";
   fold.setAttribute("role", "none");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "queue-fold-toggle";
-  button.setAttribute("aria-expanded", String(queueEarlierExpanded));
+  button.setAttribute("aria-expanded", String(queueWatchedExpanded));
   button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   button.append(
-    textSpan("queue-fold-name", "Earlier"),
-    textSpan("queue-fold-count", String(earlier.length)),
-    textSpan("queue-fold-titles", earlier.map((item) => item.label).join(" · ")));
+    textSpan("queue-fold-name", "Watched"),
+    textSpan("queue-fold-count", String(watched.length)),
+    textSpan("queue-fold-titles", watched.map((item) => item.label).join(" · ")));
   button.onclick = () => {
-    queueEarlierExpanded = !queueEarlierExpanded;
-    button.setAttribute("aria-expanded", String(queueEarlierExpanded));
-    for (const row of $("playlist").querySelectorAll(".queue-item.earlier")) row.hidden = !queueEarlierExpanded;
+    queueWatchedExpanded = !queueWatchedExpanded;
+    button.setAttribute("aria-expanded", String(queueWatchedExpanded));
+    for (const row of $("playlist").querySelectorAll(".queue-item.watched")) row.hidden = !queueWatchedExpanded;
   };
   fold.append(button);
   return fold;
@@ -2205,13 +2216,17 @@ function beginPlaylistReorder(event, sourceRow, sourceIndex, allowed) {
     node.classList.remove("drag-over");
     node.style.transform = "";
   });
-  const updatePreview = (pointerY, nextTarget) => {
-    document.querySelectorAll(".queue-item").forEach((node) => {
-      const index = Number(node.dataset.index);
+  // The preview follows the rows as shown, which is not queue order when
+  // watched items are folded to the top.
+  const shown = [...$("playlist").querySelectorAll(".queue-item:not([hidden])")];
+  const sourcePlace = shown.indexOf(sourceRow);
+  const updatePreview = (pointerY, target) => {
+    const targetPlace = Math.max(0, shown.findIndex((node) => node.dataset.id === target));
+    shown.forEach((node, place) => {
       node.style.transform = "";
       if (node === sourceRow) node.style.transform = `translateY(${pointerY - startY}px) scale(.99)`;
-      else if (sourceIndex < nextTarget && index > sourceIndex && index <= nextTarget) node.style.transform = `translateY(${-rowHeight}px)`;
-      else if (sourceIndex > nextTarget && index >= nextTarget && index < sourceIndex) node.style.transform = `translateY(${rowHeight}px)`;
+      else if (sourcePlace < targetPlace && place > sourcePlace && place <= targetPlace) node.style.transform = `translateY(${-rowHeight}px)`;
+      else if (sourcePlace > targetPlace && place >= targetPlace && place < sourcePlace) node.style.transform = `translateY(${rowHeight}px)`;
     });
   };
   const move = (moveEvent) => {
@@ -2222,7 +2237,7 @@ function beginPlaylistReorder(event, sourceRow, sourceIndex, allowed) {
       targetIndex = Number(target.dataset.index);
       targetID = target.dataset.id;
     }
-    updatePreview(moveEvent.clientY, targetIndex);
+    updatePreview(moveEvent.clientY, targetID);
   };
   const finish = (finishEvent) => {
     document.removeEventListener("pointermove", move, true);
@@ -4473,6 +4488,7 @@ const queueIcons = {
   up: "M12 20V4m-7 7 7-7 7 7",
   down: "M12 4v16m-7-7 7 7 7-7",
   copy: "M9 9h11v11H9ZM5 15H4V4h11v1",
+  check: "m5 12 5 5 9-10",
   link: "M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2m4-4 2-2a4 4 0 0 0-6-6l-2 2",
   remove: "M4 7h16M9 7V4h6v3M18 7l-1 13H7L6 7M10 11v5M14 11v5"
 };
@@ -4514,6 +4530,8 @@ function queueItemMenu(item, index) {
     menuSeparator(),
     queueMenuButton("up", "Move up", at((current) => current > 0 && movePlaylistItem(item.id, snapshot.playlist.items[current - 1].id)), { disabled: !canControl() || index === 0 }),
     queueMenuButton("down", "Move down", at((current) => current < snapshot.playlist.items.length - 1 && movePlaylistItem(item.id, snapshot.playlist.items[current + 1].id)), { disabled: !canControl() || index === snapshot.playlist.items.length - 1 }),
+    menuSeparator(),
+    queueMenuButton("check", item.watched ? "Mark as unwatched" : "Mark as watched", () => { closePopovers(); editPlaylist("SetPlaylistWatched", item.id, !item.watched).catch(showError); }, { disabled: !canControl() }),
     menuSeparator(),
     queueMenuButton("copy", "Copy title", () => { closePopovers(); copyText(item.label, "Title copied"); }),
     menuSeparator(),

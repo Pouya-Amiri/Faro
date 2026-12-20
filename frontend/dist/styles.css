@@ -1423,13 +1423,14 @@ input[type="number"] { appearance: textfield; }
 .queue-item { grid-template-columns: 28px minmax(0, 1fr) auto auto; column-gap: 10px; padding: 0 16px 0 12px; }
 .queue-item[hidden] { display: none; }
 .queue-meta-col { overflow: hidden; }
-.queue-item.earlier .queue-title { color: var(--text-dim); font-weight: 500; }
+.queue-item.watched .queue-title { color: var(--text-dim); font-weight: 500; }
 
 .queue-subline { display: flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
 .queue-subline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .queue-subline > span + span::before { content: "·"; padding: 0 6px; color: var(--text-muted); }
 .queue-playback { flex: none; color: color-mix(in srgb, var(--accent) 78%, var(--text)); font-weight: 600; }
 .queue-source { flex: none; }
+.queue-watched { flex: none; }
 .queue-status-tag { flex: 0 1 auto; color: var(--text-dim); }
 .queue-status-tag.tone-accent { color: color-mix(in srgb, var(--accent) 78%, var(--text)); }
 .queue-status-tag.tone-warning { color: var(--warning); }
