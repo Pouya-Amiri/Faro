@@ -1904,24 +1904,28 @@ function renderPlaylist() {
   if (draggedPlaylistIndex >= 0) return;
   const selectedFingerprint = items[snapshot.playlist.selected]?.media?.fingerprint;
   const loaded = selectedFingerprint && snapshot.participants.some(person => person.media?.fingerprint === selectedFingerprint);
-  const playbackLabel = !loaded ? "Selected" : snapshot.playback.paused ? "Paused" : "Playing";
+  const selected = snapshot.playlist.selected;
+  const playbackState = !loaded ? "selected" : snapshot.playback.paused ? "paused" : "playing";
+  const playbackLabel = { selected: "Selected", paused: "Paused", playing: "Playing" }[playbackState];
   const key = JSON.stringify([
-    items, snapshot.playlist.selected, allowed, availability, streamingAvailable, streamState,
+    items, selected, allowed, availability, streamingAvailable, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
     // Progress changes in place so a download cannot steal focus from a row.
     youtubePlaying, youtubeMaxHeight(), Object.entries(precache).map(([id, cache]) => [id, cache.state, cache.error]),
     snapshot.participants.map((person) => [person.id, person.name, person.availableMedia])
   ]);
-  if (key === playlistRenderKey && list.childElementCount === items.length) {
+  if (key === playlistRenderKey && list.querySelectorAll(".queue-item").length === items.length) {
+    const currentState = list.querySelector('.queue-state[data-state="current"]');
+    if (currentState) currentState.dataset.playback = playbackState;
     const current = list.querySelector(".queue-playback");
     if (current && current.textContent !== playbackLabel) current.textContent = playbackLabel;
-    for (const meter of list.querySelectorAll(".precache-progress")) {
-      const cache = precache[meter.closest(".queue-item").dataset.id];
+    for (const row of list.querySelectorAll(".queue-item[data-caching]")) {
+      const cache = precache[row.dataset.id];
+      if (!cache) continue;
       const progress = Number(cache.progress) || 0;
-      if (meter.value === progress) continue;
-      meter.value = progress;
-      const status = meter.previousElementSibling;
-      if (!status.classList.contains("missing")) status.textContent = precacheLabel(cache);
+      row.querySelector(".queue-state").style.setProperty("--progress", String(progress));
+      const status = row.querySelector(".queue-status-tag");
+      if (status) status.textContent = precacheLabel(cache);
     }
     return;
   }
@@ -1931,21 +1935,27 @@ function renderPlaylist() {
   const others = snapshot.participants.filter(person => person.id !== snapshot.selfId)
     .map(person => ({ name: person.name, files: new Set(person.availableMedia) }));
   const ownOffer = snapshot.streamOffers?.find(offer => offer.providerId === snapshot.selfId);
-  list.replaceChildren(...items.map((item, index) => {
+  // Items before the selected one fold away under "Earlier"; the rest sit
+  // under "Up next". Without a selection the queue is one plain list.
+  const earlierCount = selected > 0 ? selected : 0;
+  const rows = [];
+  if (earlierCount) rows.push(queueFold(items.slice(0, earlierCount)));
+  items.forEach((item, index) => {
+    if (selected >= 0 && index === selected + 1) rows.push(queueSection("Up next"));
+    rows.push(queueRow(item, index));
+  });
+  list.replaceChildren(...rows);
+
+  function queueRow(item, index) {
+    const isCurrent = index === selected;
     const row = document.createElement("li");
-    row.className = `queue-item ${index === snapshot.playlist.selected ? "active" : ""}`;
+    row.className = "queue-item";
+    row.classList.toggle("active", isCurrent);
+    row.classList.toggle("earlier", index < earlierCount);
+    row.hidden = index < earlierCount && !queueEarlierExpanded;
     row.draggable = false;
     row.dataset.index = String(index);
     row.dataset.id = item.id;
-
-    const handle = document.createElement("span");
-    handle.className = "queue-drag-handle";
-    handle.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/></svg>';
-    handle.title = "Drag to reorder";
-
-    const indexBadge = document.createElement("span");
-    indexBadge.className = "queue-index";
-    indexBadge.textContent = String(index + 1);
 
     const metaCol = document.createElement("div");
     metaCol.className = "queue-meta-col";
@@ -1958,126 +1968,149 @@ function renderPlaylist() {
     const size = !item.url && item.media?.sizeBytes > 0 ? formatBytes(item.media.sizeBytes) : "";
     label.title = [item.label, [length, size].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
 
+    const youtube = isYouTubeURL(item.url);
     const local = item.url || availability[item.id];
     const receiving = streamState.state === "active" && (snapshot.streamOffers || []).some((offer) => offer.id === streamState.offerId && offer.media?.fingerprint === item.media?.fingerprint);
     const friend = !local && !receiving && streamingAvailable ? friendCopy(item.media) : null;
     const fromFriend = Boolean(friend) && friend.state !== "full";
-    row.classList.toggle("needs-file", !local && !receiving && !fromFriend);
-    const status = document.createElement("span");
-    status.className = `queue-status-tag ${local || receiving || fromFriend ? "available" : "missing"}`;
-    const source = isYouTubeURL(item.url) ? "YouTube" : "Online video";
-    status.textContent = item.url ? source : local ? "Local file" : receiving ? "Watching shared file"
+    let needsFile = !local && !receiving && !fromFriend;
+
+    // The line under the title: where the item comes from, then the one fact
+    // that matters most about it, coloured by tone when it needs attention.
+    let source = item.url ? (youtube ? "YouTube" : "Online video") : local ? "Local file" : "";
+    let detail = item.url || local ? "" : receiving ? "Watching the shared file"
       : friend?.state === "sharing" ? `Streams from ${friend.name}`
       : friend?.state === "full" ? `${friend.name}'s share is full`
       : friend?.state === "has" ? `${friend.name} has it`
-      : "Choose a local copy";
-    const itemOwnOffer = item.media?.fingerprint && ownOffer?.media?.fingerprint === item.media.fingerprint ? ownOffer : null;
-    if (itemOwnOffer) {
-      status.textContent = itemOwnOffer.viewerCount ? `Sharing · ${itemOwnOffer.viewerCount} watching` : "Sharing with room";
-      status.title = "Sharing your copy with the room";
-    } else if (local && !item.url && item.media?.fingerprint && reports && others.length && !substitutes[item.id]) {
-      const missing = others.filter(person => !person.files.has(item.media.fingerprint));
-      const total = others.length + 1;
-      const copies = total - missing.length;
-      status.textContent = missing.length ? `File confirmed for ${copies} of ${total}` : "Everyone has the file";
-      status.title = missing.length ? `No matching copy reported by ${missing.map(person => person.name).join(", ")}` : "Everyone has a matching copy";
-    }
-    if (friend) status.title = {
+      : "No copy on this device";
+    let tone = needsFile ? "danger" : "";
+    let detailTitle = friend ? {
       sharing: `${friend.name} is sharing this file; it streams to you when it plays.`,
       full: `${friend.name} is sharing this file with as many people as they allow. It streams to you once a place frees up, or locate your own copy.`,
       has: `${friend.name} has this file. It streams to you when it plays if they share files automatically; otherwise ask them to share it.`,
-    }[friend.state];
+    }[friend.state] : needsFile ? "Choose your matching copy to play it" : "";
+    const itemOwnOffer = item.media?.fingerprint && ownOffer?.media?.fingerprint === item.media.fingerprint ? ownOffer : null;
     const substitute = substitutes[item.id];
+    if (itemOwnOffer) {
+      detail = itemOwnOffer.viewerCount ? `Sharing · ${itemOwnOffer.viewerCount} watching` : "Sharing with the room";
+      tone = "accent";
+      detailTitle = "Sharing your copy with the room";
+    } else if (local && !item.url && item.media?.fingerprint && reports && others.length && !substitute) {
+      const missing = others.filter(person => !person.files.has(item.media.fingerprint)).map(person => person.name);
+      detail = missing.length ? missingCopiesLabel(missing) : "Everyone has it";
+      tone = missing.length ? "warning" : "";
+      detailTitle = missing.length ? `No matching copy reported by ${missing.join(", ")}` : "Everyone has a matching copy";
+    }
     if (substitute) {
       const timing = substituteTimingLabel(substitute.timing);
-      status.textContent = `Your own file · ${substitute.name}${timing ? ` · ${timing}` : ""}`;
-      status.title = "Plays in place of the queue's file, kept in sync with the room. Only you play it; it is never shared.";
+      source = "Your own file";
+      detail = `${substitute.name}${timing ? ` · ${timing}` : ""}`;
+      tone = "";
+      detailTitle = "Plays in place of the queue's file, kept in sync with the room. Only you play it; it is never shared.";
     }
-    const playingQuality = index === snapshot.playlist.selected ? youtubePlayingQuality(item.url) : "";
-    if (playingQuality) status.textContent = `${source} · ${playingQuality}`;
+    const playingQuality = isCurrent ? youtubePlayingQuality(item.url) : "";
+    const chosenQuality = youtube && savedYouTubeQuality(item.url) ? `${savedYouTubeQuality(item.url)}p` : "";
+    if (item.url && (playingQuality || chosenQuality)) detail = playingQuality || chosenQuality;
     const cache = precache[item.id];
     const cacheLabel = precacheLabel(cache);
     const caching = cache?.state === "running" || cache?.state === "waiting";
     if (cacheLabel) {
-      status.textContent = cache.state === "done" ? `${status.textContent} · Precached` : cacheLabel;
-      status.title = cache.state === "failed" ? cache.error || "" : cache.state === "waiting"
+      if (cache.state === "done") detail = detail ? `${detail} · Precached` : "Precached";
+      else { detail = cacheLabel; tone = cache.state === "failed" ? "danger" : "accent"; }
+      detailTitle = cache.state === "failed" ? cache.error || "" : cache.state === "waiting"
         ? "Continues when a friend shares the file, or once the file streams here"
         : cache.state === "done" ? "Saved on this device; plays without streaming" : "Saving to this device";
-      if (caching) status.className = "queue-status-tag available";
     }
-    if (isYouTubeURL(item.url) && youtubeSupport.problem) {
-      row.classList.add("needs-file");
-      status.className = "queue-status-tag missing";
-      status.textContent = youtubeSupport.ytDlp ? "Needs Deno or Node.js to play here" : "Needs yt-dlp to play here";
-      status.title = youtubeSupport.problem;
+    const youtubeBlocked = youtube && Boolean(youtubeSupport.problem);
+    if (youtubeBlocked) {
+      needsFile = true;
+      tone = "danger";
+      detail = youtubeSupport.ytDlp ? "Needs Deno or Node.js to play here" : "Needs yt-dlp to play here";
+      detailTitle = youtubeSupport.problem;
     }
+    row.classList.toggle("needs-file", needsFile);
+    const saving = caching && !youtubeBlocked;
+    if (saving) row.dataset.caching = "";
+    const showPlayback = isCurrent && isPlaylistItemPlayable(item) && !needsFile;
 
-    // The channel follows the status on the line under the title.
     const subline = document.createElement("span");
     subline.className = "queue-subline";
-    if (index === snapshot.playlist.selected && isPlaylistItemPlayable(item) && !row.classList.contains("needs-file")) {
-      const playback = document.createElement("span");
-      playback.className = "queue-playback";
-      playback.textContent = playbackLabel;
-      subline.append(playback);
+    if (showPlayback) subline.append(textSpan("queue-playback", playbackLabel));
+    if (source) subline.append(textSpan("queue-source", source));
+    if (detail) {
+      const status = textSpan(`queue-status-tag${tone ? ` tone-${tone}` : ""}`, detail);
+      if (detailTitle) status.title = detailTitle;
+      subline.append(status);
     }
-    subline.append(status);
-    if (caching) {
-      const meter = document.createElement("progress");
-      meter.className = "precache-progress";
-      meter.setAttribute("aria-label", `Precaching ${item.label}`);
-      meter.value = Number(cache.progress) || 0;
-      subline.append(meter);
-    }
-    if (item.channel) {
-      const channel = document.createElement("span");
-      channel.className = "queue-channel";
-      channel.textContent = item.channel;
-      channel.title = item.channel;
-      subline.append(channel);
-    }
+    if (item.channel) subline.append(textSpan("queue-channel", item.channel, item.channel));
     metaCol.append(label, subline);
 
-    const duration = document.createElement("span");
-    duration.className = "queue-duration";
-    duration.textContent = length || "--:--";
+    // The status mark sits where an index would. The words under the title
+    // say the same thing, so the mark itself stays out of the accessibility tree.
+    const state = document.createElement("span");
+    state.className = "queue-state";
+    state.dataset.state = showPlayback ? "current" : saving ? "saving" : needsFile ? "blocked"
+      : tone === "warning" || tone === "danger" ? "warning" : receiving || fromFriend ? "stream" : "ready";
+    if (showPlayback) state.dataset.playback = playbackState;
+    if (saving) state.style.setProperty("--progress", String(Number(cache.progress) || 0));
+    state.title = detailTitle || [source, detail].filter(Boolean).join(" · ");
+    const mark = document.createElement("span");
+    mark.className = "queue-state-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML = '<svg class="queue-state-icon icon-playing" viewBox="0 0 24 24"><rect x="4" y="9" width="3.2" height="11" rx="1"/><rect x="10.4" y="4" width="3.2" height="16" rx="1"/><rect x="16.8" y="12" width="3.2" height="8" rx="1"/></svg><svg class="queue-state-icon icon-paused" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+    state.append(mark);
+    if (allowed) {
+      const handle = document.createElement("span");
+      handle.className = "queue-drag-handle";
+      handle.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/></svg>';
+      handle.title = "Drag to reorder";
+      handle.onpointerdown = (event) => beginPlaylistReorder(event, row, index, allowed);
+      state.append(handle);
+    }
 
+    // At rest a row shows only the one action that fixes it, next to the
+    // length. Everything else appears to its left on hover or keyboard focus,
+    // so nothing the pointer is aiming at moves; all of it is also in the menu.
     const actions = document.createElement("div");
     actions.className = "queue-row-actions";
+    const hover = document.createElement("div");
+    hover.className = "queue-hover-actions";
+    actions.append(hover);
+    if (itemOwnOffer) {
+      actions.append(fixButton("Stop sharing", "stop", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")),
+        `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
+    } else if (local && !item.url && streamingAvailable && friendsMissing(item.media) && !ownOffer) {
+      actions.append(fixButton("Share", "share", () => invoke("OfferPlaylistStream", item.id).then(() => showToast("Sharing started; friends without the file will connect automatically")).catch(showError),
+        "Automatically stream your copy to friends who need it"));
+    } else if (needsFile && !item.url && item.media) {
+      actions.append(fixButton("Locate…", "file", () => locateItem(item.id), "Choose your matching copy"));
+    }
 
-    if (isYouTubeURL(item.url)) {
+    if (allowed && isPlaylistItemPlayable(item) && !isCurrent) hover.append(actionButton("Play", () => playPlaylist(index), false, "Play now"));
+    if (youtube) {
       // Quality is a personal preference, so it stays available in moderated rooms.
       const qualityButton = actionButton("Quality", () => showYouTubeQualityMenu(qualityButton, item.url), false, youtubeQualityTitle(item.url, playingQuality));
       qualityButton.setAttribute("aria-haspopup", "menu");
-      // The button names the quality: the one playing, else the one chosen.
-      const shown = playingQuality || (savedYouTubeQuality(item.url) ? `${savedYouTubeQuality(item.url)}p` : "");
-      if (shown) {
-        const text = document.createElement("span");
-        text.className = "queue-quality-label";
-        text.textContent = shown.replace(/ HDR$/, "");
-        qualityButton.replaceChildren(text);
-        qualityButton.classList.add("has-label");
-      }
-      actions.append(qualityButton);
+      hover.append(qualityButton);
     }
-    if (!local && item.media) {
-      actions.append(actionButton("Locate file", () => locateItem(item.id), false, "Choose your matching copy"));
-    }
-    if (itemOwnOffer) {
-      actions.append(actionButton("Stop sharing", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")), false, `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
-    } else if (local && !item.url && streamingAvailable && friendsMissing(item.media) && !ownOffer) {
-      actions.append(actionButton("Share file", () => invoke("OfferPlaylistStream", item.id).then(() => showToast("Sharing started; friends without the file will connect automatically")).catch(showError), false, "Automatically stream your copy to friends who need it"));
-    }
-    if (isPlaylistItemPlayable(item) && index !== snapshot.playlist.selected) actions.append(actionButton("Play", () => playPlaylist(index), !allowed, "Play now"));
-    if (caching) {
-      actions.append(actionButton("Cancel precache", () => cancelPrecache(item.id), false, "Cancel precache"));
-    }
-    actions.append(actionButton("×", () => removePlaylistItem(item.id), !allowed, "Remove from queue"));
+    if (caching) hover.append(actionButton("Cancel precache", () => cancelPrecache(item.id), false, "Cancel precache"));
+    if (allowed) hover.append(actionButton("×", () => removePlaylistItem(item.id), false, "Remove from queue"));
+    const moreButton = actionButton("More", async () => {
+      const rect = moreButton.getBoundingClientRect();
+      const current = snapshot?.playlist?.items?.findIndex((entry) => entry.id === item.id) ?? -1;
+      if (current < 0) return;
+      showContextMenu({ clientX: rect.left, clientY: rect.bottom + 4 }, queueItemMenu(snapshot.playlist.items[current], current));
+    }, false, "More actions");
+    moreButton.setAttribute("aria-haspopup", "menu");
+    hover.append(moreButton);
 
-    for (const button of actions.children) {
-      button.setAttribute("aria-describedby", label.id);
-    }
-    row.append(handle, indexBadge, metaCol, duration, actions);
+    for (const button of actions.querySelectorAll("button")) button.setAttribute("aria-describedby", label.id);
+
+    const duration = document.createElement("span");
+    duration.className = `queue-duration${item.media?.live ? " live" : ""}`;
+    duration.textContent = length || "--:--";
+
+    row.append(state, metaCol, actions, duration);
 
     // Double-clicking a row does what its Play button does. Double-clicks on
     // the row's own controls stay with those controls, and the item already
@@ -2089,10 +2122,74 @@ function renderPlaylist() {
       if (snapshot.playlist.selected !== index) playPlaylist(index);
       else if (snapshot.playback.paused) invoke("SetPaused", false).catch(showError);
     };
-    handle.onpointerdown = (event) => beginPlaylistReorder(event, row, index, allowed);
-
     return row;
-  }));
+  }
+}
+
+let queueEarlierExpanded = false;
+
+function queueFold(earlier) {
+  const fold = document.createElement("li");
+  fold.className = "queue-fold";
+  fold.setAttribute("role", "none");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "queue-fold-toggle";
+  button.setAttribute("aria-expanded", String(queueEarlierExpanded));
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  button.append(
+    textSpan("queue-fold-name", "Earlier"),
+    textSpan("queue-fold-count", String(earlier.length)),
+    textSpan("queue-fold-titles", earlier.map((item) => item.label).join(" · ")));
+  button.onclick = () => {
+    queueEarlierExpanded = !queueEarlierExpanded;
+    button.setAttribute("aria-expanded", String(queueEarlierExpanded));
+    for (const row of $("playlist").querySelectorAll(".queue-item.earlier")) row.hidden = !queueEarlierExpanded;
+  };
+  fold.append(button);
+  return fold;
+}
+
+function queueSection(text) {
+  const section = document.createElement("li");
+  section.className = "queue-section";
+  section.setAttribute("role", "none");
+  section.textContent = text;
+  return section;
+}
+
+function textSpan(className, text, title = "") {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  if (title) span.title = title;
+  return span;
+}
+
+function missingCopiesLabel(names) {
+  if (names.length === 1) return `${names[0]} doesn't have it`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} don't have it`;
+  return `${names.length} people don't have it`;
+}
+
+const fixIcons = {
+  share: '<path d="M12 16V4M7 9l5-5 5 5M5 13v6h14v-6"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  file: '<path d="M3 6.5h7l2 2h9V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6.5Z"/>',
+};
+
+// A labelled button for the one action that fixes a row. The label hides in
+// a narrow queue, so the accessible name is set explicitly.
+function fixButton(label, icon, action, title) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "queue-action queue-fix-action";
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${fixIcons[icon]}</svg>`;
+  button.append(textSpan("queue-fix-label", label));
+  button.setAttribute("aria-label", label.replace("…", ""));
+  button.title = title;
+  button.onclick = () => withButtonLoading(button, action).catch(showError);
+  return button;
 }
 
 function beginPlaylistReorder(event, sourceRow, sourceIndex, allowed) {
@@ -2294,6 +2391,10 @@ function actionButton(label, action, disabled = false, title = "") {
     button.classList.add("queue-action-icon");
     button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6V6Z" fill="currentColor" stroke="none"/></svg>';
     button.setAttribute("aria-label", title || "Play now");
+  } else if (label === "More") {
+    button.classList.add("queue-action-icon");
+    button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></svg>';
+    button.setAttribute("aria-label", title || "More actions");
   } else if (label === "Quality") {
     button.classList.add("queue-action-icon");
     button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h7M15 17h5"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></svg>';
@@ -4383,6 +4484,45 @@ function queueMenuButton(icon, ...args) {
   return button;
 }
 
+// The menu for one queue row, shared by right-click and the row's More button.
+function queueItemMenu(item, index) {
+  const selectedHere = index === snapshot.playlist.selected;
+  // The queue can change while the menu is open, so actions find their item
+  // by ID when chosen instead of trusting the row index captured now.
+  const at = (task) => () => {
+    closePopovers();
+    const current = snapshot?.playlist?.items?.findIndex((entry) => entry.id === item.id) ?? -1;
+    if (current < 0) { showToast("That queue item was removed", "error"); return; }
+    task(current);
+  };
+  const controls = [selectedHere
+    ? queueMenuButton("play", "Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
+    : queueMenuButton("play", "Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
+  const cache = precache[item.id];
+  if (cache?.state === "running" || cache?.state === "waiting") controls.push(queueMenuButton("stop", "Cancel precache", () => { closePopovers(); cancelPrecache(item.id).catch(showError); }));
+  else if (cache?.state === "done") controls.push(queueMenuButton("remove", "Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
+  else if (canPrecache(item)) controls.push(queueMenuButton("save", "Precache on this device", () => { closePopovers(); startPrecache(item); }));
+  if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
+  if (!item.url && item.media && substitutes[item.id]) controls.push(
+    queueMenuButton("file", "Sync your file…", () => { closePopovers(); openSubstituteDialog(item.id); }),
+    queueMenuButton("stop", `Stop using "${substitutes[item.id].name}"`, () => { closePopovers(); removeSubstitute(item.id); }));
+  else if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Play from a different file…", () => { closePopovers(); useSubstitute(item.id); }));
+  const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
+  if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(queueMenuButton("stop", "Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
+  else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(queueMenuButton("share", "Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));
+  controls.push(
+    menuSeparator(),
+    queueMenuButton("up", "Move up", at((current) => current > 0 && movePlaylistItem(item.id, snapshot.playlist.items[current - 1].id)), { disabled: !canControl() || index === 0 }),
+    queueMenuButton("down", "Move down", at((current) => current < snapshot.playlist.items.length - 1 && movePlaylistItem(item.id, snapshot.playlist.items[current + 1].id)), { disabled: !canControl() || index === snapshot.playlist.items.length - 1 }),
+    menuSeparator(),
+    queueMenuButton("copy", "Copy title", () => { closePopovers(); copyText(item.label, "Title copied"); }),
+    menuSeparator(),
+    queueMenuButton("remove", "Remove from queue", at(() => removePlaylistItem(item.id)), { disabled: !canControl(), danger: true })
+  );
+  if (item.url) controls.splice(controls.length - 2, 0, queueMenuButton("link", "Copy video URL", () => { closePopovers(); copyText(item.url, "URL copied"); }));
+  return controls;
+}
+
 function showContextMenu(event, items) {
   const menu = $("context-menu");
   const container = event.target?.closest?.("dialog[open]") || document.body;
@@ -4434,41 +4574,7 @@ document.addEventListener("contextmenu", (event) => {
     const index = Number(queueRow.dataset.index);
     const item = snapshot.playlist.items[index];
     if (!item) return;
-    const selectedHere = index === snapshot.playlist.selected;
-    // The queue can change while the menu is open, so actions find their item
-    // by ID when chosen instead of trusting the row index captured now.
-    const at = (task) => () => {
-      closePopovers();
-      const current = snapshot?.playlist?.items?.findIndex((entry) => entry.id === item.id) ?? -1;
-      if (current < 0) { showToast("That queue item was removed", "error"); return; }
-      task(current);
-    };
-    const controls = [selectedHere
-      ? queueMenuButton("play", "Resume", () => { closePopovers(); invoke("SetPaused", false).catch(showError); }, { disabled: !canControl() || !snapshot.playback.paused || !isPlaylistItemPlayable(item) })
-      : queueMenuButton("play", "Play now", at((current) => playPlaylist(current)), { disabled: !canControl() || !isPlaylistItemPlayable(item) })];
-    const cache = precache[item.id];
-    if (cache?.state === "running" || cache?.state === "waiting") controls.push(queueMenuButton("stop", "Cancel precache", () => { closePopovers(); cancelPrecache(item.id).catch(showError); }));
-    else if (cache?.state === "done") controls.push(queueMenuButton("remove", "Remove precached copy", () => { closePopovers(); invoke("RemovePrecache", item.id).then(() => showToast("Precached copy removed")).catch(showError).finally(refreshAvailability); }));
-    else if (canPrecache(item)) controls.push(queueMenuButton("save", "Precache on this device", () => { closePopovers(); startPrecache(item); }));
-    if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Locate matching file…", () => { closePopovers(); locateItem(item.id); }));
-    if (!item.url && item.media && substitutes[item.id]) controls.push(
-      queueMenuButton("file", "Sync your file…", () => { closePopovers(); openSubstituteDialog(item.id); }),
-      queueMenuButton("stop", `Stop using "${substitutes[item.id].name}"`, () => { closePopovers(); removeSubstitute(item.id); }));
-    else if (!item.url && item.media && !availability[item.id]) controls.push(queueMenuButton("file", "Play from a different file…", () => { closePopovers(); useSubstitute(item.id); }));
-    const ownOffer = (snapshot.streamOffers || []).find((offer) => offer.providerId === snapshot.selfId);
-    if (ownOffer && item.media && ownOffer.media?.fingerprint === item.media.fingerprint) controls.push(queueMenuButton("stop", "Stop sharing file", () => { closePopovers(); invoke("StopOfferingStream").then(() => showToast("File sharing stopped")).catch(showError); }));
-    else if (!ownOffer && !item.url && availability[item.id] && streamingAvailable && friendsMissing(item.media)) controls.push(queueMenuButton("share", "Share file", () => { closePopovers(); invoke("OfferPlaylistStream", item.id).then(() => showToast("File sharing started")).catch(showError); }));
-    controls.push(
-      menuSeparator(),
-      queueMenuButton("up", "Move up", at((current) => current > 0 && movePlaylistItem(item.id, snapshot.playlist.items[current - 1].id)), { disabled: !canControl() || index === 0 }),
-      queueMenuButton("down", "Move down", at((current) => current < snapshot.playlist.items.length - 1 && movePlaylistItem(item.id, snapshot.playlist.items[current + 1].id)), { disabled: !canControl() || index === snapshot.playlist.items.length - 1 }),
-      menuSeparator(),
-      queueMenuButton("copy", "Copy title", () => { closePopovers(); copyText(item.label, "Title copied"); }),
-      menuSeparator(),
-      queueMenuButton("remove", "Remove from queue", at(() => removePlaylistItem(item.id)), { disabled: !canControl(), danger: true })
-    );
-    if (item.url) controls.splice(controls.length - 2, 0, queueMenuButton("link", "Copy video URL", () => { closePopovers(); copyText(item.url, "URL copied"); }));
-    showContextMenu(event, controls);
+    showContextMenu(event, queueItemMenu(item, index));
     return;
   }
 
