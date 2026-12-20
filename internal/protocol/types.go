@@ -182,6 +182,9 @@ type PlaylistItem struct {
 	// channel, when known.
 	Channel string `json:"channel,omitempty"`
 	Media   *Media `json:"media,omitempty"`
+	// Watched marks an item the room has watched: the room moved on from
+	// it after playing most of it, or someone marked it so.
+	Watched bool `json:"watched,omitempty"`
 }
 
 type Playlist struct {

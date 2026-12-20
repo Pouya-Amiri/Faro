@@ -894,3 +894,65 @@ func TestSelectionOnAStalePlaybackRevisionIsRefused(t *testing.T) {
 		t.Fatalf("a second move on returned %v, want a playback conflict", err)
 	}
 }
+
+func TestLeavingAnItemNearItsEndMarksItWatched(t *testing.T) {
+	h := newHub(1, 2)
+	joined, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Ada", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	media := func(seconds float64) *protocol.Media {
+		return &protocol.Media{Title: "Film", Fingerprint: "file-v1:film", DurationSeconds: seconds}
+	}
+	items := []protocol.PlaylistItem{
+		{ID: "one", Label: "One", URL: "https://example.com/one.mp4", Media: media(1000)},
+		{ID: "two", Label: "Two", URL: "https://example.com/two.mp4", Media: media(1000)},
+		{ID: "three", Label: "Three", URL: "https://example.com/three.mp4"},
+	}
+	if err := h.setPlaylist(joined.participant, protocol.PlaylistSet{Items: items}); err != nil {
+		t.Fatal(err)
+	}
+	room := joined.room
+	pausedAt := func(position float64) {
+		room.playback = protocol.Playback{Revision: room.playback.Revision, PositionSeconds: position, Paused: true, Rate: 1, UpdatedAtUnixMs: time.Now().UnixMilli()}
+	}
+	if err := h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	pausedAt(500)
+	if err := h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	if room.playlist.Items[0].Watched {
+		t.Fatal("an item left halfway through was marked watched")
+	}
+	pausedAt(950)
+	if err := h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "three"}); err != nil {
+		t.Fatal(err)
+	}
+	if !room.playlist.Items[1].Watched {
+		t.Fatal("an item left in its closing credits was not marked watched")
+	}
+	pausedAt(5000)
+	if err := h.selectPlaylist(joined.participant, protocol.PlaylistSelect{ItemID: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if room.playlist.Items[2].Watched {
+		t.Fatal("an item of unknown length was marked watched")
+	}
+}
+
+func TestPlaylistKeepsWatchedMarksSetByHand(t *testing.T) {
+	h := newHub(1, 2)
+	joined, err := testJoin(h, testSession("owner"), protocol.Hello{Name: "Ada", Room: "movie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []protocol.PlaylistItem{{ID: "one", Label: "One", URL: "https://example.com/one.mp4", Watched: true}}
+	if err := h.setPlaylist(joined.participant, protocol.PlaylistSet{Items: items}); err != nil {
+		t.Fatal(err)
+	}
+	if !joined.room.playlist.Items[0].Watched {
+		t.Fatal("the queue dropped a watched mark")
+	}
+}

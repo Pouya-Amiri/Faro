@@ -244,6 +244,10 @@ func (d *Desktop) UndoPlaylist() error { return d.service.UndoPlaylist() }
 // CanUndoPlaylist reports whether UndoPlaylist would undo an edit.
 func (d *Desktop) CanUndoPlaylist() bool { return d.service.CanUndoPlaylist() }
 
+func (d *Desktop) SetPlaylistWatched(itemID string, watched bool) error {
+	return d.service.SetPlaylistWatched(itemID, watched)
+}
+
 func (d *Desktop) SelectPlaylist(index int, itemID string) error {
 	return d.service.SelectPlaylist(index, itemID)
 }

@@ -548,6 +548,22 @@ func (s *Service) RemovePlaylistItem(itemID string) error {
 	})
 }
 
+// SetPlaylistWatched marks an item watched or not, wherever it is now.
+func (s *Service) SetPlaylistWatched(itemID string, watched bool) error {
+	client, err := s.connected()
+	if err != nil {
+		return err
+	}
+	return s.editPlaylist(client, true, func(items []protocol.PlaylistItem) ([]protocol.PlaylistItem, error) {
+		index := slices.IndexFunc(items, func(item protocol.PlaylistItem) bool { return item.ID == itemID })
+		if index < 0 {
+			return nil, errors.New("that queue item was removed")
+		}
+		items[index].Watched = watched
+		return items, nil
+	})
+}
+
 // MovePlaylistItem moves an item to the place another item holds now, as
 // dragging a row onto another does.
 func (s *Service) MovePlaylistItem(itemID, targetID string) error {
@@ -640,7 +656,7 @@ func (s *Service) resolvePlaylistInputs(inputs []PlaylistInput) ([]protocol.Play
 	var skipped []skippedMedia
 	added := 0
 	for _, input := range inputs {
-		item := protocol.PlaylistItem{ID: input.ID, Label: strings.TrimSpace(input.Label), URL: input.URL, Channel: strings.TrimSpace(input.Channel), Media: cloneStreamMedia(input.Media)}
+		item := protocol.PlaylistItem{ID: input.ID, Label: strings.TrimSpace(input.Label), URL: input.URL, Channel: strings.TrimSpace(input.Channel), Media: cloneStreamMedia(input.Media), Watched: input.Watched}
 		localPath := ""
 		if input.Source != "" || input.URL != "" {
 			source := firstNonEmpty(input.Source, input.URL)
