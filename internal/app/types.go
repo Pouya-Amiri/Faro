@@ -150,8 +150,6 @@ type PlaylistInput struct {
 	Media  *protocol.Media `json:"media,omitempty"`
 	// Channel names who published an online video, when known.
 	Channel string `json:"channel,omitempty"`
-	// Watched keeps an item's watched mark when the page replaces the queue.
-	Watched bool `json:"watched,omitempty"`
 	// DurationSeconds is a duration the page already knows, such as the one
 	// yt-dlp reported for a YouTube link.
 	DurationSeconds float64 `json:"durationSeconds,omitempty"`

@@ -494,26 +494,6 @@ func (h *hub) setPlaylist(p *participant, request protocol.PlaylistSet) error {
 	return nil
 }
 
-// watchedFraction is how far into an item the room must be when it moves on
-// for the item to count as watched, so the closing credits need not play.
-const watchedFraction = 0.9
-
-// markWatchedLocked marks the selected item watched when the room is about to
-// leave it having played most of it. An item of unknown length, or a live
-// broadcast, is only marked by hand.
-func markWatchedLocked(r *room, now time.Time) {
-	if r.playlist.Selected < 0 || r.playlist.Selected >= len(r.playlist.Items) {
-		return
-	}
-	item := &r.playlist.Items[r.playlist.Selected]
-	if item.Watched || item.Media == nil || item.Media.Live || item.Media.DurationSeconds <= 0 {
-		return
-	}
-	if r.playback.PositionAt(now) >= item.Media.DurationSeconds*watchedFraction {
-		item.Watched = true
-	}
-}
-
 func samePlaylistSource(a, b protocol.PlaylistItem) bool {
 	if a.URL != "" || b.URL != "" {
 		return a.URL == b.URL
@@ -545,7 +525,6 @@ func (h *hub) selectPlaylist(p *participant, request protocol.PlaylistSelect) er
 		return invalid("invalid_playlist_index", "playlist index is out of range")
 	}
 	cancelled := cancelWheelLocked(r, "Another queue item was selected")
-	markWatchedLocked(r, time.Now())
 	r.playlist.Revision++
 	r.playlist.Selected = index
 	r.playback.Revision++
@@ -1050,7 +1029,6 @@ func (h *hub) finishPlaylistWheel(roomID, wheelID string) {
 	}
 	r.wheel = nil
 	wheel.Phase = protocol.PlaylistWheelCompleted
-	markWatchedLocked(r, time.Now())
 	r.playlist.Revision++
 	r.playlist.Selected = selected
 	r.playback.Revision++

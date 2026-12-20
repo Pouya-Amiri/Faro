@@ -1421,16 +1421,13 @@ input[type="number"] { appearance: textfield; }
    keyboard focus. */
 .queue-card { container-type: inline-size; }
 .queue-item { grid-template-columns: 28px minmax(0, 1fr) auto auto; column-gap: 10px; padding: 0 16px 0 12px; }
-.queue-item[hidden] { display: none; }
 .queue-meta-col { overflow: hidden; }
-.queue-item.watched .queue-title { color: var(--text-dim); font-weight: 500; }
 
 .queue-subline { display: flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
 .queue-subline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .queue-subline > span + span::before { content: "·"; padding: 0 6px; color: var(--text-muted); }
 .queue-playback { flex: none; color: color-mix(in srgb, var(--accent) 78%, var(--text)); font-weight: 600; }
 .queue-source { flex: none; }
-.queue-watched { flex: none; }
 .queue-status-tag { flex: 0 1 auto; color: var(--text-dim); }
 .queue-status-tag.tone-accent { color: color-mix(in srgb, var(--accent) 78%, var(--text)); }
 .queue-status-tag.tone-warning { color: var(--warning); }
@@ -1479,22 +1476,7 @@ input[type="number"] { appearance: textfield; }
   .queue-state:has(.queue-drag-handle) .queue-state-mark { opacity: 0; }
 }
 
-.queue-fold { border-bottom: 1px solid var(--line-row); }
-.queue-fold-toggle {
-  width: 100%; min-height: 38px; display: flex; align-items: center; gap: 8px;
-  padding: 0 16px 0 19px; border: 0; background: transparent;
-  color: var(--text-muted); font: inherit; font-size: var(--fs-md); text-align: left;
-}
-.queue-fold-toggle:hover { background: var(--hover); }
-.queue-fold-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.queue-fold-toggle svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms ease; }
-.queue-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-.queue-fold-name { flex: none; color: var(--text-dim); font-weight: 500; }
-.queue-fold-count { flex: none; font-variant-numeric: tabular-nums; }
-.queue-fold-titles { min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue-fold-toggle[aria-expanded="true"] .queue-fold-titles { display: none; }
-.queue-fold, .queue-section { background: var(--panel); }
-.queue-section { padding: 14px 16px 6px; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.queue-section { padding: 14px 16px 6px; background: var(--panel); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 
 @container (max-width: 640px) {
   .queue-item { column-gap: 8px; padding-inline: 8px 12px; }
