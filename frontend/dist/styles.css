@@ -930,7 +930,7 @@ body[data-platform="mac"] .window-drag-region { right: 0; }
 .queue-drag-handle { display: grid; place-items: center; color: var(--text-muted); }
 .queue-drag-handle .icon { width: 16px; height: 16px; }
 html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, var(--panel-raised) 80%, transparent); }
-.queue-title { font-size: var(--fs-lg); font-weight: 600; }
+.queue-title { font-size: var(--fs-md); font-weight: 600; }
 .queue-action {
   height: 30px;
   min-width: 30px;
@@ -1487,9 +1487,8 @@ input[type="number"] { appearance: textfield; }
   .queue-state:has(.queue-drag-handle) .queue-state-mark { opacity: 0; }
 }
 
-@container (max-width: 640px) {
+@container (max-width: 680px) {
   .queue-item { column-gap: 8px; padding-inline: 8px 12px; }
-  .queue-title { font-size: var(--fs-md); }
   .queue-subline { font-size: var(--fs-xs); }
   .queue-channel { display: none; }
   .queue-fix-action { width: 28px; padding: 0; }
