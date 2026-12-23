@@ -1420,7 +1420,7 @@ input[type="number"] { appearance: textfield; }
    action that fixes it; the others and the drag handle appear on hover or
    keyboard focus. */
 .queue-card { container-type: inline-size; }
-.queue-item { grid-template-columns: 28px minmax(0, 1fr) auto auto; column-gap: 10px; padding: 0 16px 0 12px; }
+.queue-item { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 10px; padding: 0 16px 0 12px; }
 .queue-meta-col { overflow: hidden; }
 
 .queue-subline { display: flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-sm); }
@@ -1458,25 +1458,34 @@ input[type="number"] { appearance: textfield; }
 .queue-item.dragging .queue-state-mark { opacity: 0; }
 
 .queue-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.queue-hover-actions { display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity 110ms ease; }
+/* The length and the hover actions share one spot. It is always wide enough
+   for three buttons, so fix buttons line up from row to row. */
+.queue-row-end { display: grid; align-items: center; justify-items: end; min-width: 92px; }
+.queue-row-end > * { grid-area: 1 / 1; }
+.queue-hover-actions { display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity 110ms ease; }
 .queue-item:hover .queue-hover-actions,
 .queue-item:has(:focus-visible) .queue-hover-actions { opacity: 1; }
-.queue-hover-actions .queue-action { width: 28px; min-width: 28px; height: 28px; }
+.queue-item:hover .queue-duration,
+.queue-item:has(:focus-visible) .queue-duration { opacity: 0; }
+/* A faded length still paints above the buttons; keep it from taking their clicks. */
+.queue-row-end .queue-duration { pointer-events: none; }
+.queue-hover-actions .queue-action { width: 28px; min-width: 28px; height: 28px; border-color: var(--line-strong); background: var(--fill); color: var(--text); }
 .queue-hover-actions .queue-action .icon { width: 16px; height: 16px; }
 .queue-fix-action { height: 28px; gap: 5px; padding: 0 9px; border-color: var(--line-strong); background: var(--fill); color: var(--text); font-weight: 500; }
 .queue-fix-action svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .queue-fix-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.queue-duration { min-width: 52px; color: var(--text-dim); font-size: var(--fs-md); font-variant-numeric: tabular-nums; text-align: right; }
+.queue-duration { transition: opacity 110ms ease; color: var(--text-dim); font-size: var(--fs-md); font-variant-numeric: tabular-nums; text-align: right; }
 .queue-duration.live { color: var(--danger); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 
 /* Without a pointer that hovers, nothing would ever reveal the row's
-   actions, so they stay visible. */
+   actions, so they stay visible, beside the length instead of over it. */
 @media (hover: none) {
+  .queue-row-end { display: flex; justify-content: flex-end; gap: 8px; }
+  .queue-item .queue-hover-actions { order: -1; }
+  .queue-item .queue-duration { opacity: 1 !important; }
   .queue-hover-actions, .queue-drag-handle { opacity: 1; }
   .queue-state:has(.queue-drag-handle) .queue-state-mark { opacity: 0; }
 }
-
-.queue-section { padding: 14px 16px 6px; background: var(--panel); color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 
 @container (max-width: 640px) {
   .queue-item { column-gap: 8px; padding-inline: 8px 12px; }
@@ -1485,10 +1494,6 @@ input[type="number"] { appearance: textfield; }
   .queue-channel { display: none; }
   .queue-fix-action { width: 28px; padding: 0; }
   .queue-fix-label { display: none; }
-}
-
-@container (max-width: 440px) {
-  .queue-duration { display: none; }
 }
 
 /* Playback dock spacing. */

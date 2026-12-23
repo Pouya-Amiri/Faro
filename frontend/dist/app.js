@@ -1935,14 +1935,7 @@ function renderPlaylist() {
   const others = snapshot.participants.filter(person => person.id !== snapshot.selfId)
     .map(person => ({ name: person.name, files: new Set(person.availableMedia) }));
   const ownOffer = snapshot.streamOffers?.find(offer => offer.providerId === snapshot.selfId);
-  // Every item stays where it is; the ones after the selected item sit
-  // under "Up next". Without a selection the queue is one plain list.
-  const rows = [];
-  items.forEach((item, index) => {
-    if (selected >= 0 && index === selected + 1) rows.push(queueSection("Up next"));
-    rows.push(queueRow(item, index));
-  });
-  list.replaceChildren(...rows);
+  list.replaceChildren(...items.map(queueRow));
 
   function queueRow(item, index) {
     const isCurrent = index === selected;
@@ -2064,14 +2057,14 @@ function renderPlaylist() {
       state.append(handle);
     }
 
-    // At rest a row shows only the one action that fixes it, next to the
-    // length. Everything else appears to its left on hover or keyboard focus,
-    // so nothing the pointer is aiming at moves; all of it is also in the menu.
+    // At rest a row shows its length and the one action that fixes it. On
+    // hover or keyboard focus the other actions take the length's place, in
+    // space already reserved for them, so nothing the pointer is aiming at
+    // moves; all of them are also in the menu.
     const actions = document.createElement("div");
     actions.className = "queue-row-actions";
     const hover = document.createElement("div");
     hover.className = "queue-hover-actions";
-    actions.append(hover);
     if (itemOwnOffer) {
       actions.append(fixButton("Stop sharing", "stop", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")),
         `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
@@ -2100,34 +2093,31 @@ function renderPlaylist() {
     moreButton.setAttribute("aria-haspopup", "menu");
     hover.append(moreButton);
 
-    for (const button of actions.querySelectorAll("button")) button.setAttribute("aria-describedby", label.id);
-
     const duration = document.createElement("span");
     duration.className = `queue-duration${item.media?.live ? " live" : ""}`;
     duration.textContent = length || "--:--";
 
-    row.append(state, metaCol, actions, duration);
+    const end = document.createElement("div");
+    end.className = "queue-row-end";
+    end.append(duration, hover);
+    actions.append(end);
+
+    for (const button of actions.querySelectorAll("button")) button.setAttribute("aria-describedby", label.id);
+
+    row.append(state, metaCol, actions);
 
     // Double-clicking a row does what its Play button does. Double-clicks on
     // the row's own controls stay with those controls, and the item already
     // selected resumes instead of being selected again, which would restart
     // it from the beginning for everyone.
     row.ondblclick = (event) => {
-      if (event.target.closest(".queue-row-actions, .queue-drag-handle")) return;
+      if (event.target.closest(".queue-hover-actions, .queue-fix-action, .queue-drag-handle")) return;
       if (!canControl() || !isPlaylistItemPlayable(item)) return;
       if (snapshot.playlist.selected !== index) playPlaylist(index);
       else if (snapshot.playback.paused) invoke("SetPaused", false).catch(showError);
     };
     return row;
   }
-}
-
-function queueSection(text) {
-  const section = document.createElement("li");
-  section.className = "queue-section";
-  section.setAttribute("role", "none");
-  section.textContent = text;
-  return section;
 }
 
 function textSpan(className, text, title = "") {
