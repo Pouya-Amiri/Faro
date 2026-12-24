@@ -1142,6 +1142,19 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
   background: var(--chapter); box-shadow: none;
 }
 #position { position: relative; z-index: 2; }
+/* A disabled slider swallows the pointer, which the row needs for its time. */
+#position:disabled { pointer-events: none; }
+.timeline-tip {
+  position: absolute; z-index: 3; bottom: calc(100% + 2px); transform: translateX(-50%);
+  max-width: min(360px, calc(100% - 16px));
+  display: flex; align-items: baseline; gap: 8px; padding: 5px 9px;
+  border: .5px solid var(--line-strong); border-radius: 8px;
+  background: var(--panel-raised); box-shadow: 0 4px 14px var(--shade-2);
+  font-size: var(--fs-sm); white-space: nowrap; pointer-events: none;
+}
+.timeline-tip strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.timeline-tip span { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; }
+.timeline-tip span:empty { display: none; }
 
 /* Queue reorder feedback: the grabbed row follows the pointer while the
    neighbours make room, and the drop edge is highlighted. */

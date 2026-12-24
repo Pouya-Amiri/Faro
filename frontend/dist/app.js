@@ -356,7 +356,40 @@ function renderPlaybackPosition(projected, duration = playbackDuration()) {
   $("position").value = duration > 0 ? String(displayed) : live ? "1" : "0";
   updateScrubberProgress(live ? 1 : displayed, live ? 1 : duration);
   $("current-time").textContent = live ? "LIVE" : formatTime(displayed);
+  describePosition(displayed, duration);
 }
+
+// A slider's value is read out in seconds unless it says otherwise.
+function describePosition(position, duration = playbackDuration()) {
+  const text = duration > 0 ? `${formatTime(position)} of ${formatTime(duration)}` : "";
+  if ($("position").getAttribute("aria-valuetext") !== text) $("position").setAttribute("aria-valuetext", text);
+}
+
+// What the timeline shows at a time: the skipped segment there, or the chapter.
+function segmentTitleAt(seconds) {
+  const skipped = timelineSegments.find((segment) => segment.kind !== "chapter" && seconds >= segment.startSeconds && seconds <= (segment.endSeconds || segment.startSeconds));
+  if (skipped) return skipped.title || "SponsorBlock segment";
+  return timelineSegments.reduce((best, segment) => segment.kind === "chapter" && segment.startSeconds <= seconds &&
+    (!best || segment.startSeconds >= best.startSeconds) ? segment : best, null)?.title || "";
+}
+
+const timelineRow = document.querySelector(".timeline-control-row");
+const timelineTip = $("timeline-tip");
+timelineRow.addEventListener("pointermove", (event) => {
+  const duration = playbackDuration();
+  if (!duration || referenceMedia()?.live) { timelineTip.classList.add("hidden"); return; }
+  const bounds = timelineRow.getBoundingClientRect(), x = clamp(event.clientX - bounds.left, 0, bounds.width);
+  // The thumb stops with its edge at the track's end, so the slider's range
+  // runs between its two centres. Clicking here seeks to exactly this time.
+  const thumb = 20, seconds = clamp((x - thumb / 2) / (bounds.width - thumb), 0, 1) * duration;
+  const title = segmentTitleAt(seconds);
+  timelineTip.querySelector("strong").textContent = formatTime(seconds);
+  timelineTip.querySelector("span").textContent = title;
+  timelineTip.classList.remove("hidden");
+  const half = timelineTip.offsetWidth / 2 + 8;
+  timelineTip.style.left = `${clamp(x, half, bounds.width - half)}px`;
+});
+for (const type of ["pointerleave", "pointercancel"]) timelineRow.addEventListener(type, () => timelineTip.classList.add("hidden"));
 
 function updateScrubberProgress(position = 0, duration = playbackDuration()) {
   const progress = duration > 0 ? clamp(position / duration * 100, 0, 100) : 0;
@@ -379,7 +412,6 @@ function renderTimelineSegments(duration = playbackDuration()) {
       const end = clamp(Number(segment.endSeconds || segment.startSeconds) / duration * 100, 0, 100);
       marker.style.width = `${Math.max(0.2, end - Number(segment.startSeconds) / duration * 100)}%`;
     }
-    marker.title = segment.title || (segment.kind === "chapter" ? "Chapter" : "SponsorBlock segment");
     return marker;
   }));
 }
@@ -996,7 +1028,7 @@ function render() {
   const position = $("position");
   position.max = hasDuration ? String(duration) : "1";
   position.disabled = !allowed || !hasDuration;
-  position.title = live ? "A live broadcast plays at its live edge" : "";
+  timelineRow.title = live ? "A live broadcast plays at its live edge" : "";
   if (!isScrubbing) renderPlaybackPosition(projectedPlaybackPosition(), duration);
   $("duration").textContent = hasDuration ? formatTime(duration) : live ? "" : "--:--";
   refreshTimelineSegments();
@@ -3304,6 +3336,7 @@ positionControl.oninput = (event) => {
   clearTimeout(seekReleaseTimer);
   $("current-time").textContent = formatTime(Number(event.target.value));
   updateScrubberProgress(Number(event.target.value));
+  describePosition(Number(event.target.value));
 };
 positionControl.onchange = async (event) => {
   isScrubbing = true;
@@ -3552,9 +3585,9 @@ function activityDescription(activity) {
     }
     case "playback.rate": return `${name} changed speed to ${rateLabel(Number(activity.rate || 1))}`;
     case "playlist.updated": return `${name} updated the queue · ${activity.itemCount} item${activity.itemCount === 1 ? "" : "s"}`;
-    case "playlist.played": return `${name} played ${activity.itemLabel || "a queue item"}`;
+    case "playlist.played": return `${name} played ${displayTitle(activity.itemLabel) || "a queue item"}`;
     case "wheel.started": return `${name} spun the wheel`;
-    case "wheel.completed": return `The wheel chose ${activity.itemLabel || "a queue item"}`;
+    case "wheel.completed": return `The wheel chose ${displayTitle(activity.itemLabel) || "a queue item"}`;
     case "participant.kicked": return `${name} removed ${activity.targetName || "someone"} from the room`;
     case "participant.banned": return `${name} banned ${activity.targetName || "someone"} from the room`;
     default: return `${name} changed the room`;

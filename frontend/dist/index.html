@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=61" />
-    <link rel="stylesheet" href="/desktop.css?v=30" />
+    <link rel="stylesheet" href="/styles.css?v=62" />
+    <link rel="stylesheet" href="/desktop.css?v=31" />
   </head>
   <body>
     <script>
@@ -319,6 +319,7 @@
               <!-- Timeline Range Scrubber -->
               <div class="timeline-control-row">
                 <div id="timeline-cache" class="timeline-cache" aria-hidden="true"></div>
+                <div id="timeline-tip" class="timeline-tip hidden" aria-hidden="true"><strong></strong><span></span></div>
                 <div class="scrubber-wrapper">
                   <div id="timeline-segments" class="timeline-segments" aria-hidden="true"></div>
                   <input id="position" type="range" min="0" max="1" step="any" value="0" aria-label="Playback timeline" />
@@ -1215,6 +1216,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=56"></script>
+    <script type="module" src="/app.js?v=57"></script>
   </body>
 </html>
