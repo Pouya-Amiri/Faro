@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=67" />
-    <link rel="stylesheet" href="/desktop.css?v=36" />
+    <link rel="stylesheet" href="/styles.css?v=68" />
+    <link rel="stylesheet" href="/desktop.css?v=37" />
   </head>
   <body>
     <script>
@@ -307,13 +307,10 @@
                   <div class="media-badges">
                     <span id="sync-state" class="badge badge-sync">Waiting for media</span>
                     <span id="media-kind" class="badge badge-kind">No media loaded</span>
+                    <span id="player-closed" class="badge player-closed hidden">Player not open <span aria-hidden="true">·</span> <button id="open-player" class="inline-link" type="button" title="Open your player where the room is">Open player</button></span>
                   </div>
                   <h1 id="media-title" class="media-title-heading" title="No media loaded">No media loaded</h1>
                 </div>
-                <button id="open-player" class="btn btn-secondary btn-sm open-player-btn hidden" type="button" aria-label="Open player" title="Open your player where the room is">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg>
-                  <span>Open player</span>
-                </button>
               </div>
 
               <!-- Timeline Range Scrubber -->
@@ -329,6 +326,7 @@
               <!-- Transport Controls Bar -->
               <div class="transport-deck">
                 <div class="transport-group">
+                  <span id="current-time" class="media-time media-time-elapsed" title="Elapsed">00:00</span>
                   <button id="previous-media" class="btn btn-transport" type="button" title="Previous in queue" aria-label="Previous media">
                     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20 9 12l10-8v16ZM5 19V5"/></svg>
                   </button>
@@ -344,15 +342,11 @@
                   <button id="next-media" class="btn btn-transport" type="button" title="Next in queue" aria-label="Next media">
                     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 4 10 8-10 8V4ZM19 5v14"/></svg>
                   </button>
+                  <span id="duration" class="media-time" title="Length">--:--</span>
                 </div>
 
                 <div class="transport-meta-controls">
-                  <div class="media-clock" aria-label="Playback time">
-                    <span id="current-time">00:00</span>
-                    <span class="clock-divider">/</span>
-                    <span id="duration">--:--</span>
-                  </div>
-<div class="rate-control" role="group" aria-label="Playback speed">
+                  <div class="rate-control" role="group" aria-label="Playback speed">
                     <button id="rate-decrease" class="rate-step" type="button" aria-label="Slower" title="Slower (−0.1×)">
                       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
                     </button>
@@ -1200,6 +1194,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=62"></script>
+    <script type="module" src="/app.js?v=63"></script>
   </body>
 </html>

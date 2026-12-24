@@ -3228,17 +3228,22 @@ async function leaveRoomAfterKick(message) {
 // The player opens on its own for what the room plays; once closed, this
 // opens it again where the room is, which needs no control of the room.
 function renderOpenPlayer() {
-  const button = $("open-player");
   const playing = snapshot && (snapshot.playlist.selected >= 0 || snapshot.participants.some((person) => person.media));
-  button.classList.toggle("hidden", !hasBackend || playerOpen || !playing);
+  const missing = Boolean(hasBackend && !playerOpen && playing && connected());
+  $("player-closed").classList.toggle("hidden", !missing);
+  document.querySelector(".media-badges").classList.toggle("player-missing", missing);
 }
 
 async function openPlayer() {
   const button = $("open-player");
   button.disabled = true;
+  button.textContent = "Opening player…";
   try { await invoke("OpenPlayer"); }
   catch (error) { showError(error); }
-  finally { button.disabled = false; }
+  finally {
+    button.disabled = false;
+    button.textContent = "Open player";
+  }
 }
 
 function closeRoomView() {

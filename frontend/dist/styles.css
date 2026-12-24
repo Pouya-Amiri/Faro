@@ -1041,8 +1041,13 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 }
 .deck-header { grid-column: 1; min-width: 0; padding: 0 24px 0 0; }
 .deck-header .media-info-block { flex: 1 1 auto; }
-.open-player-btn { flex: none; gap: 6px; }
-.open-player-btn .icon { width: 15px; height: 15px; }
+/* While the player is closed there is no sync to report, so the line under the
+   title says that instead and offers to open it. */
+.player-closed { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-closed .inline-link { font-weight: 600; text-underline-offset: 2px; }
+.player-closed .inline-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; border-radius: 3px; }
+.player-closed .inline-link:disabled { color: var(--text-muted); text-decoration: none; }
+.media-badges.player-missing > :not(.player-closed) { display: none; }
 .media-info-block { gap: 4px; }
 .media-title-heading { font-size: var(--fs-lg); font-weight: 600; }
 .badge { font-size: var(--fs-sm); }
@@ -1121,8 +1126,6 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 
 @media (max-width: 1160px) {
   .now-playing-panel { grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr); }
-  .open-player-btn { width: 32px; padding: 0; }
-  .open-player-btn span { display: none; }
   .command-bar-right .btn span { display: none; }
 }
 
@@ -1648,7 +1651,7 @@ body[data-controls-style="kde"] .window-control:active { background: color-mix(i
 body[data-controls-style="kde"] .window-control.close:hover { background: #da4453; color: #fff; }
 body[data-controls-style="kde"] .window-control svg { width: 11px; height: 11px; }
 
-/* Playback dock: media on the left, transport centred, time and speed right.
+/* Playback dock: media on the left, transport and times centred, speed right.
    Every control in the dock is 32px except the 40px primary play button. */
 .transport-deck { display: contents; }
 .transport-group { grid-column: 2; display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -1686,18 +1689,13 @@ body[data-controls-style="kde"] .window-control svg { width: 11px; height: 11px;
 .btn-play-pause:active:not(:disabled) { background: var(--accent-pressed); box-shadow: inset 0 1px 2px var(--shade-1); }
 .btn-play-pause .play-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.transport-meta-controls { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 14px; min-width: 0; }
-.media-clock {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.media-clock #current-time { color: var(--text-dim); }
-.clock-divider { color: var(--text-muted); }
+.transport-meta-controls { grid-column: 3; justify-self: end; display: flex; align-items: center; min-width: 0; }
+/* The times sit either side of the controls, the way the timeline runs. Equal
+   widths keep the play button centred. */
+.media-time { min-width: 7.5ch; color: var(--text-muted); font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.media-time-elapsed { color: var(--text-dim); text-align: right; }
+#previous-media { margin-left: 4px; }
+#next-media { margin-right: 4px; }
 /* Speed is a compact menu; the gauge marks what the value means. */
 .custom-select.rate-select { width: auto; min-width: 0; }
 .custom-select-menu.rate-select-menu { min-width: 132px; }
@@ -1786,12 +1784,8 @@ body[data-controls-style="kde"] .window-control svg { width: 11px; height: 11px;
   .chat-toolbar:has(#stream-chat-filter:not(.hidden)) .inspector-title-wrap { display: none; }
 }
 
-@media (max-width: 1160px) {
-  .transport-meta-controls { gap: 10px; }
-}
 @media (max-width: 900px) {
   .transport-group { gap: 4px; }
-  .clock-divider, .media-clock #duration { display: none; }
 }
 
 /* Chat feed with the "new messages" pill, shown while reading history. */
