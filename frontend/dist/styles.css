@@ -750,6 +750,14 @@ svg { display: block; flex: 0 0 auto; }
 .wheel-result-strip strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xl); font-weight: 700; letter-spacing: -.01em; }
 .wheel-modal.has-winner .wheel-result-strip span { color: var(--accent-ink); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .wheel-modal.has-winner .wheel-result-strip strong { animation: wheel-winner 420ms cubic-bezier(.2, .9, .3, 1.25); }
+/* The footer's top edge drains while the window counts down to closing. */
+.wheel-modal .modal-footer { position: relative; }
+.wheel-modal.closing .modal-footer::before {
+  content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px;
+  background: var(--accent); transform-origin: left; animation: wheel-close var(--wheel-close, 3s) linear forwards;
+}
+.wheel-modal .footer-meta-count { font-variant-numeric: tabular-nums; }
+@keyframes wheel-close { to { transform: scaleX(0); } }
 @keyframes wheel-winner { from { opacity: .3; transform: scale(.9); } }
 
 /* Feedback */

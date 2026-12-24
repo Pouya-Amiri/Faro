@@ -1496,11 +1496,41 @@ function animateWheel(wheel) {
   frame();
 }
 
+// Once the wheel has chosen, its window closes by itself. Anyone spinning
+// again, or closing it sooner, ends the countdown.
+const wheelCloseSeconds = 3;
+let wheelCloseTimer = 0;
+function wheelCountLabel(count) { return `${count} queue item${count === 1 ? "" : "s"}`; }
+function startWheelCountdown() {
+  stopWheelCountdown();
+  const dialog = $("wheel-dialog");
+  dialog.style.setProperty("--wheel-close", `${wheelCloseSeconds}s`);
+  dialog.classList.add("closing");
+  let left = wheelCloseSeconds;
+  const tick = () => {
+    if (!left) { dismissWheelWindow(); return; }
+    $("wheel-count").textContent = `Closing in ${left--}…`;
+    wheelCloseTimer = setTimeout(tick, 1000);
+  };
+  tick();
+}
+function stopWheelCountdown() {
+  clearTimeout(wheelCloseTimer);
+  if (!$("wheel-dialog").classList.contains("closing")) return;
+  $("wheel-dialog").classList.remove("closing");
+  $("wheel-count").textContent = wheelCountLabel(activeWheel?.items?.length || 0);
+}
+
 function showWheel(wheel, serverNowUnixMs = Date.now()) {
   if (!wheel) return;
   wheelServerOffsetMs = Date.now() - Number(serverNowUnixMs || Date.now());
   const dialog = $("wheel-dialog");
-  $("wheel-count").textContent = `${wheel.items?.length || 0} queue item${wheel.items?.length === 1 ? "" : "s"}`;
+  // The same result can arrive again with a room update, mid-countdown.
+  const settled = wheel.phase === "completed" && activeWheel?.id === wheel.id && activeWheel.phase === "completed";
+  if (!settled) {
+    stopWheelCountdown();
+    $("wheel-count").textContent = wheelCountLabel(wheel.items?.length || 0);
+  }
   if (wheel.phase === "started") {
     const changed = activeWheel?.id !== wheel.id;
     if (changed) dismissedWheelID = null;
@@ -1527,6 +1557,7 @@ function showWheel(wheel, serverNowUnixMs = Date.now()) {
     $("wheel-candidate").textContent = wheel.items?.[wheel.winner]?.label || "Queue item selected";
     $("wheel-spin-again").disabled = !canControl();
     if (wasSpinning && dialog.open && !document.hidden && dismissedWheelID !== wheel.id) playWheelResult();
+    if (!settled && dialog.open) startWheelCountdown();
   } else if (wheel.phase === "cancelled") {
     activeWheel = null;
     dismissedWheelID = null;
@@ -1551,7 +1582,7 @@ function openWheelWindow() {
     $("wheel-status").textContent = items.length >= 2 ? "The server chooses one item for everyone" : "Add at least two queue items";
     dialog.classList.remove("has-winner");
     $("wheel-candidate").textContent = items.length ? "Ready to spin" : "Queue is empty";
-    $("wheel-count").textContent = `${items.length} queue item${items.length === 1 ? "" : "s"}`;
+    $("wheel-count").textContent = wheelCountLabel(items.length);
     $("wheel-spin-again").disabled = !canControl() || items.length < 2;
   }
 }
@@ -3441,12 +3472,14 @@ $("wheel-dialog").addEventListener("cancel", () => {
 });
 $("wheel-dialog").addEventListener("close", () => {
   if ($("wheel-dialog").open) return;
+  stopWheelCountdown();
   if (activeWheel) dismissedWheelID = activeWheel.id;
   cancelAnimationFrame(wheelAnimation);
 });
 $("close-wheel").onclick = dismissWheelWindow;
 $("wheel-spin-again").onclick = async () => {
   if (!snapshot || !canControl() || snapshot.playlist.items.length < 2) return;
+  stopWheelCountdown();
   ensureWheelAudio();
   await withButtonLoading($("wheel-spin-again"), () => invoke("SpinPlaylistWheel"), "Spinning").catch(showError);
 };
