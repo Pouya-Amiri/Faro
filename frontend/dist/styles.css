@@ -615,7 +615,6 @@ svg { display: block; flex: 0 0 auto; }
 .badge-kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .badge-kind::before { content: "·"; color: var(--line-strong); }
 .media-title-heading { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mismatch-banner { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 
 .timeline-control-row { position: absolute; z-index: 2; left: 0; right: 0; }
 .scrubber-wrapper { position: absolute; }
@@ -1007,7 +1006,6 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 .badge { font-size: var(--fs-sm); }
 .badge-sync::before { display: none; }
 .badge-kind::before { margin-right: 9px; }
-.mismatch-banner { left: 18px; bottom: 7px; max-width: 31%; font-size: var(--fs-xs); }
 
 .timeline-control-row {
   bottom: auto;

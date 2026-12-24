@@ -985,11 +985,7 @@ function render() {
   $("media-title").title = title;
   renderMediaKind(media);
   renderStreamCache();
-  const mismatches = media ? snapshot.participants.filter((person) => person.media && person.media.fingerprint !== media.fingerprint) : [];
-  $("media-warning").classList.toggle("hidden", mismatches.length === 0);
-  $("media-warning").textContent = mismatches.length ? `${mismatches.length} participant${mismatches.length === 1 ? " has" : "s have"} different media loaded. Sync paused for mismatched copies.` : "";
-
-  renderSyncBadge(media, mismatches.length);
+  renderSyncBadge(media);
 
   const playback = snapshot.playback;
   const duration = mediaDuration(media);
@@ -1618,18 +1614,28 @@ function dismissWheelWindow() {
   if ($("wheel-dialog").open) $("wheel-dialog").close();
 }
 
-function mismatchCount(media) {
-  return media ? (snapshot?.participants || []).filter((person) => person.media && person.media.fingerprint !== media.fingerprint).length : 0;
+// Whether this participant's own file is not the one the room follows, in
+// which case the backend does not sync it. The room follows whoever last
+// controlled playback, then the selected item, as the backend decides it.
+function ownMediaDiffers() {
+  const own = self()?.media;
+  if (!own) return false;
+  const people = snapshot.participants;
+  const followed = people.find((person) => person.id === snapshot.playback.setBy)?.media
+    || snapshot.playlist.items[snapshot.playlist.selected]?.media
+    || people.find((person) => person.media)?.media;
+  return Boolean(followed?.fingerprint && own.fingerprint && followed.fingerprint !== own.fingerprint);
 }
 
 // The badge reports this participant's own player: other people's positions
-// are not shared, so "In sync" claims nothing about them.
-function renderSyncBadge(media = referenceMedia(), mismatches = mismatchCount(media)) {
+// are not shared, so "In sync" claims nothing about them. Someone else's
+// different file shows on their own row under People.
+function renderSyncBadge(media = referenceMedia()) {
   const badge = $("sync-state");
   let text = "Waiting for media", tone = "", title = "";
-  if (media && mismatches) {
-    text = "Mismatch"; tone = "badge-warning";
-    title = "Someone has a different file loaded; their playback is not synced";
+  if (media && ownMediaDiffers()) {
+    text = "Different file"; tone = "badge-warning";
+    title = "You have a different file loaded than the room, so your player is not synced";
   } else if (media) {
     const drift = Math.abs(Number(syncStatus.driftSeconds) || 0);
     const behind = Number(syncStatus.driftSeconds) > 0;
@@ -1752,7 +1758,7 @@ function renderParticipants(referenceMedia) {
       state.classList.add("matched");
     } else {
       state.textContent = "Different media";
-      state.title = "The loaded media differs from the room’s media";
+      state.title = "This is a different file than the room’s, so playback here is not synced";
       state.classList.add("missing");
     }
     item.append(avatar, details, state);
