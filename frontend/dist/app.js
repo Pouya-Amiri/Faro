@@ -68,151 +68,36 @@ let legalSourceURL = "";
 let updateStatus = null;
 let updateNotifiedVersion = "";
 const youtubeInfoCache = new Map();
-// The wheel is drawn on a canvas, so it cannot inherit the CSS tokens; these
-// palettes mirror them instead. Each keeps neighbouring segments in
-// different hues, and each theme sets its own label ink.
-const wheelThemes = {
-  dark: {
-    segments: [
-      "#2563eb", // Royal Blue
-      "#059669", // Emerald Green
-      "#d97706", // Amber
-      "#dc2626", // Crimson
-      "#7c3aed", // Violet
-      "#0891b2", // Cyan
-      "#ea580c", // Orange
-      "#db2777", // Rose
-      "#0d9488", // Teal
-      "#4f46e5", // Indigo
-      "#65a30d", // Lime
-      "#c026d3"  // Fuchsia
-    ],
-    // Every theme labels all of its segments in one light ink over a drop
-    // shadow; each palette is dark enough to carry it.
-    label: { color: "#ffffff", shadow: "rgba(0, 0, 0, 0.6)" },
-    separator: "rgba(255, 255, 255, 0.2)",
-    // Lit from the top left: the bezel runs from its first colour to its second.
-    bezel: ["#3b3b40", "#1c1c1f"],
-    bezelLine: "rgba(255, 255, 255, 0.14)",
-    // Pegs, pointer and the winner outline take the theme accent.
-    accent: "#0a84ff",
-    pointerRim: "#f5f5f7",
-    // Washes the segments that did not win.
-    dim: "rgba(12, 12, 14, 0.58)",
-    empty: "#18181a"
-  },
-  light: {
-    segments: [
-      "#4D699B", // muted blue
-      "#A97834", // ochre
-      "#6E5A8C", // plum
-      "#587D5B", // green
-      "#B55353", // muted red
-      "#4F7E75", // muted teal
-      "#B06A3B", // terracotta
-      "#5F6B8A", // indigo gray
-      "#A85F73", // rose
-      "#6F7A3F", // olive
-      "#8A6A4F", // umber
-      "#3F7A8C"  // cyan
-    ],
-    label: { color: "#FCFBF9", shadow: "rgba(0, 0, 0, 0.6)" },
-    separator: "rgba(255, 255, 255, 0.75)",
-    // Lit from the top left: the bezel runs from its first colour to its second.
-    bezel: ["#FFFFFF", "#DAD6D0"],
-    bezelLine: "rgba(37, 39, 42, 0.16)",
-    // Pegs, pointer and the winner outline take the theme accent.
-    accent: "#4D699B",
-    pointerRim: "#FFFFFF",
-    // Washes the segments that did not win.
-    dim: "rgba(247, 245, 242, 0.66)",
-    empty: "#FFFFFF"
-  },
-  sage: {
-    segments: [
-      "#4E7A63", // sage green
-      "#BA5220", // terracotta
-      "#4A6D7C", // slate blue
-      "#8C874A", // olive
-      "#7D5875", // mauve
-      "#387780", // teal
-      "#A86F30", // ochre
-      "#5A6585", // indigo gray
-      "#A35467", // rose
-      "#657A36", // moss
-      "#675284", // plum
-      "#49784D"  // fern
-    ],
-    label: { color: "#F2F6EC", shadow: "rgba(0, 0, 0, 0.6)" },
-    separator: "rgba(248, 251, 244, 0.7)",
-    // Lit from the top left: the bezel runs from its first colour to its second.
-    bezel: ["#F8FBF4", "#C6CFBC"],
-    bezelLine: "rgba(34, 41, 34, 0.18)",
-    // Pegs, pointer and the winner outline take the theme accent.
-    accent: "#BA5220",
-    pointerRim: "#F8FBF4",
-    // Washes the segments that did not win.
-    dim: "rgba(226, 231, 220, 0.66)",
-    empty: "#E2E7DC"
-  },
-  midnight: {
-    segments: [
-      "#1D4ED8", // Deep blue
-      "#D97706", // Lighthouse amber
-      "#0E7490", // Ocean cyan
-      "#DC2626", // Signal red
-      "#4338CA", // Deep indigo
-      "#059669", // Emerald buoy
-      "#C08304", // Maritime gold
-      "#7C3AED", // Deep violet
-      "#0284C7", // Sky blue
-      "#EA580C", // Port orange
-      "#0F766E", // Deep teal
-      "#BE185D"  // Beacon rose
-    ],
-    label: { color: "#F0F4F8", shadow: "rgba(0, 0, 0, 0.75)" },
-    separator: "rgba(240, 244, 248, 0.18)",
-    // Lit from the top left: the bezel runs from its first colour to its second.
-    bezel: ["#2A3854", "#101723"],
-    bezelLine: "rgba(180, 200, 225, 0.16)",
-    // Pegs, pointer and the winner outline take the theme accent.
-    accent: "#E5A93C",
-    pointerRim: "#F0F4F8",
-    // Washes the segments that did not win.
-    dim: "rgba(8, 11, 17, 0.6)",
-    empty: "#0C1017"
-  },
-  pine: {
-    segments: [
-      "#AA8A4E", // Lighthouse brass
-      "#2E8B57", // Deep sea green
-      "#9C7A3E", // Polished brass
-      "#C96767", // Signal red
-      "#257A68", // Maritime spruce
-      "#7B61FF", // Atlantic dusk
-      "#5E9D74", // Sea glass green
-      "#A98648", // Burnished brass
-      "#2B6CB0", // Deep ocean blue
-      "#A3704C", // Teak wood
-      "#0EA372", // Emerald beacon
-      "#9F5874"  // Coastal heather
-    ],
-    label: { color: "#E8ECE8", shadow: "rgba(0, 0, 0, 0.75)" },
-    separator: "rgba(232, 236, 232, 0.16)",
-    // Lit from the top left: the bezel runs from its first colour to its second.
-    bezel: ["#323D35", "#141A16"],
-    bezelLine: "rgba(232, 236, 232, 0.12)",
-    // Pegs, pointer and the winner outline take the theme accent.
-    accent: "#C6A15B",
-    pointerRim: "#E8ECE8",
-    // Washes the segments that did not win.
-    dim: "rgba(10, 14, 11, 0.6)",
-    empty: "#111713"
-  }
+// The wheel looks the same in every theme, so everyone in the room sees one
+// wheel. Neighbouring segments keep different hues, all dark enough to carry
+// one light ink.
+const wheelTheme = {
+  segments: [
+    "#1D4ED8", // Deep blue
+    "#D97706", // Lighthouse amber
+    "#0E7490", // Ocean cyan
+    "#DC2626", // Signal red
+    "#4338CA", // Deep indigo
+    "#059669", // Emerald buoy
+    "#C08304", // Maritime gold
+    "#7C3AED", // Deep violet
+    "#0284C7", // Sky blue
+    "#EA580C", // Port orange
+    "#0F766E", // Deep teal
+    "#BE185D"  // Beacon rose
+  ],
+  label: { color: "#F0F4F8", shadow: "rgba(0, 0, 0, 0.75)" },
+  separator: "rgba(240, 244, 248, 0.18)",
+  // Lit from the top left: the bezel runs from its first colour to its second.
+  bezel: ["#2A3854", "#101723"],
+  bezelLine: "rgba(180, 200, 225, 0.16)",
+  // Pegs, pointer and the winner outline.
+  accent: "#E5A93C",
+  pointerRim: "#F0F4F8",
+  // Washes the segments that did not win.
+  dim: "rgba(8, 11, 17, 0.6)",
+  empty: "#0C1017"
 };
-function wheelTheme() {
-  return wheelThemes[document.documentElement.dataset.theme] || wheelThemes.dark;
-}
 const sunIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.41M17.66 6.34l1.41-1.41"/></svg>';
 const moonIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>';
 const playIcon = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6V6Z" fill="currentColor" stroke="none"/></svg>';
@@ -1225,7 +1110,7 @@ function wheelSector(ctx, radius, start, end) {
 // upright there.
 function wheelFace(items, theme, size, highlight, resting) {
   const turn = Math.PI * 2, restingAngle = ((resting % turn) + turn) % turn;
-  const key = JSON.stringify([document.documentElement.dataset.theme, size, highlight, restingAngle.toFixed(3), items.map((item) => item.label)]);
+  const key = JSON.stringify([size, highlight, restingAngle.toFixed(3), items.map((item) => item.label)]);
   if (wheelFaceCache.key === key && wheelFaceCache.canvas) return wheelFaceCache.canvas;
   const face = wheelFaceCache.canvas || document.createElement("canvas");
   face.width = size;
@@ -1339,7 +1224,7 @@ function wheelFace(items, theme, size, highlight, resting) {
 // The layers that do not turn: the bezel with its drop shadow underneath the
 // face, the rim shading and axle hole above it, and the pointer sprite.
 function wheelFrame(theme, size) {
-  const key = `${document.documentElement.dataset.theme}:${size}`;
+  const key = String(size);
   if (wheelFrameCache.key === key) return wheelFrameCache;
   const scale = size / 1000, center = size / 2;
   const outer = wheelGeometry.radius * scale, radius = (wheelGeometry.radius - wheelGeometry.bezel) * scale, hole = wheelGeometry.hole * scale;
@@ -1442,7 +1327,7 @@ function wheelFrame(theme, size) {
 function drawWheel(wheel, rotation = 0, highlight = -1, pointerAngle = 0, resting = rotation) {
   const canvas = $("wheel-canvas"), ctx = canvas.getContext("2d");
   const items = wheel?.items?.length ? wheel.items : (snapshot?.playlist?.items || []).map(({ id, label }) => ({ id, label }));
-  const theme = wheelTheme();
+  const theme = wheelTheme;
   const size = wheelCanvasSize(canvas), center = size / 2, scale = size / 1000;
   const frame = wheelFrame(theme, size);
   ctx.clearRect(0, 0, size, size);
