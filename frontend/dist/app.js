@@ -2724,8 +2724,12 @@ async function loadPlaylistFromFile() {
   } catch (error) { showError(error); }
 }
 
+// Leaving a room you host ends it for everyone, so the action says so.
+function leaveLabel() { return hosted.running ? "End room" : "Leave room"; }
+
 function renderServerStatus() {
-  $("stop-server")?.classList.toggle("hidden", !hosted.running);
+  for (const node of document.querySelectorAll("[data-leave-label]")) if (!node.classList.contains("is-loading")) node.textContent = leaveLabel();
+  $("leave-room").title = leaveLabel();
   renderConnectionInfo();
 }
 
@@ -3369,7 +3373,7 @@ if ($("stats-open-session")) {
 $("leave-room").onclick = (event) => { event.stopPropagation(); togglePopover($("session-menu"), $("leave-room")); };
 $("disconnect").onclick = () => { closePopovers(); leaveRoomWithConfirmation().catch(showError); };
 $("settings-leave").onclick = async () => {
-  if (await confirmLeaveRoom()) withButtonLoading($("settings-leave"), leaveRoom, "Leaving").catch(showError);
+  if (await confirmLeaveRoom()) withButtonLoading($("settings-leave"), leaveRoom, hosted.running ? "Ending" : "Leaving").catch(showError);
 };
 $("reconnect").onclick = async () => { if (!lastConnectionRequest) return; await withButtonLoading($("reconnect"), async () => { try { await enterRoom(lastConnectionRequest); showToast("Connection restored"); } catch (error) { showError(error); } }, "Reconnecting"); };
 $("connection-banner-leave").onclick = () => { leaveRoomWithConfirmation().catch(showError); };
@@ -3426,7 +3430,6 @@ $("next-media").onclick = () => playPlaylist(snapshot.playlist.selected + 1);
 
 $("copy-invite").onclick = copyInvite;
 $("settings-copy-invite").onclick = () => $("copy-invite").click();
-$("stop-server").onclick = () => { closePopovers(); leaveRoomWithConfirmation().catch(showError); };
 
 // Playlist wiring
 const streamDrawer = $("stream-drawer");
@@ -4895,7 +4898,7 @@ document.addEventListener("contextmenu", (event) => {
       menuButton("Server & session info…", act(() => $("stats-open-session").click())),
       menuButton("Preferences…", act(openPreferences), { hint: "Ctrl+," }),
       menuSeparator(),
-      menuButton("Leave room", act(() => leaveRoomWithConfirmation().catch(showError)), { danger: true }),
+      menuButton(leaveLabel(), act(() => leaveRoomWithConfirmation().catch(showError)), { danger: true }),
       ...windowItems()
     ]);
     return;
