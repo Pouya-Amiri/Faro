@@ -22,6 +22,11 @@
     <id>io.github.pouya_amiri.Faro.desktop</id>
   </provides>
   <releases>
+    <release version="1.5.0" date="2026-12-24">
+      <description>
+        <p>A redesigned queue says on each row where a file comes from and what it needs. The playback bar, chat, timeline and Preferences are clearer, a lost connection is hard to miss, and every theme is easier to read. The wheel closes by itself after it chooses, and hosted rooms keep their queue when Faro quits. The freeze on the first click after starting a Linux computer is fixed.</p>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-12-12">
       <description>
         <p>A Faro Player window that is already open can now manage its room through faro-core: spin the room wheel, shuffle the queue, match queue items to local files and follow downloads. A delayed playback update no longer undoes a seek you just made or restarts a file that has ended.</p>
