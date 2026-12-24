@@ -252,8 +252,21 @@ function showToast(message, type = "success") {
 }
 
 // Backend errors are Go error strings, which start in lower case.
+// Network failures arrive as system messages; say what they mean instead.
+const networkErrors = [
+  [/no such host|name resolution|server misbehaving/i, "Couldn't find that server. Check the invite and your internet connection."],
+  [/connection refused|actively refused/i, "The server isn't answering. The room may have ended, or its host is offline."],
+  [/network is unreachable|no route to host|network is down|unreachable (?:host|network)/i, "Couldn't reach the server. Check your internet connection."],
+  [/i\/o timeout|deadline exceeded|timed out|the server stopped responding/i, "The server took too long to answer. Its host may be offline."],
+  [/certificate fingerprint mismatch/i, "This server isn't the one the invite was made for. Ask for a new invite."],
+  [/connection reset|broken pipe|connection closed|forcibly closed|\bEOF\b/i, "The connection to the server was lost. Try again."],
+];
 function errorText(error) {
-  const text = String(error?.message || error || "Something went wrong").trim();
+  const raw = String(error?.message || error || "Something went wrong").trim();
+  // Other parts, such as players and downloads, have timeouts of their own.
+  const known = /connect to Faro server|connection closed|certificate fingerprint mismatch/i.test(raw) && networkErrors.find(([pattern]) => pattern.test(raw));
+  if (known) console.warn(raw);
+  const text = known ? known[1] : raw;
   return text ? text[0].toUpperCase() + text.slice(1) : "Something went wrong";
 }
 function showError(error) { showToast(errorText(error), "error"); }
@@ -618,8 +631,8 @@ function setWindowState(state = {}) {
   if (button.dataset.maximised === String(maximised)) return;
   button.dataset.maximised = String(maximised);
   button.innerHTML = maximised ? restoreIcon : maximiseIcon;
-  button.title = maximised ? "Restore" : "Maximise";
-  button.setAttribute("aria-label", maximised ? "Restore window" : "Maximise window");
+  button.title = maximised ? "Restore" : "Maximize";
+  button.setAttribute("aria-label", maximised ? "Restore window" : "Maximize window");
 }
 
 function titlebarDoubleClick(event) {
@@ -710,7 +723,7 @@ function showDetectedPlayer(prefix, path, force) {
     if (force || input.dataset.detected) input.value = "";
     input.dataset.detected = "";
     status.className = "field-status missing";
-    status.textContent = input.value.trim() ? "Using custom location" : "Not installed — install it or use Browse to choose its executable";
+    status.textContent = input.value.trim() ? "Using custom location" : "Not installed. Install it, or use Browse to choose its executable";
   }
 }
 
@@ -792,7 +805,7 @@ function renderSettingsPlayer() {
   const inRoom = Boolean(snapshot);
   const changed = JSON.stringify(settingsPlayerValues()) !== settingsPlayerBaseline;
   const button = $("settings-player-apply");
-  if (button.dataset.busy !== "true") button.querySelector("span").textContent = inRoom ? "Switch Player" : "Save";
+  if (button.dataset.busy !== "true") button.querySelector("span").textContent = inRoom ? "Switch player" : "Save";
   button.disabled = !changed;
   $("settings-player-hint").textContent = inRoom
     ? "The new player opens the current video where the room is, then replaces your current one."
@@ -2580,7 +2593,7 @@ async function useSubstitute(id, path = "") {
       `"${basename(path)}" is not the same file as "${item.label}" in the queue. You can still play it in its place, `
       + "kept in sync with the room. If its timeline differs, such as a longer intro or another frame rate, you can line it up next. "
       + "Only you play this file: it is never shared with the room.",
-      "Use This File", { danger: false });
+      "Use this file", { danger: false });
     if (!go) return;
   }
   try {
@@ -2859,7 +2872,7 @@ function resetInviteButton() {
   clearTimeout(inviteTimer);
   $("copy-invite").classList.remove("copied");
   $("copy-invite").querySelector("span").textContent = "Copy invite";
-  $("settings-copy-invite").textContent = "Copy Invite";
+  $("settings-copy-invite").textContent = "Copy invite";
 }
 
 async function copyInvite() {
@@ -4252,7 +4265,7 @@ function renderYtDlpVersion() {
     dot.className = "update-status-dot error";
     title.textContent = "yt-dlp is not installed";
     detail.textContent = ytDlpVersionError || "YouTube links need yt-dlp.";
-    action.textContent = "How to Install";
+    action.textContent = "How to install";
     action.onclick = () => wails?.Browser?.OpenURL(ytDlpInstallURL).catch(showError);
     action.classList.remove("hidden");
     return;
@@ -4262,7 +4275,7 @@ function renderYtDlpVersion() {
     dot.className = "update-status-dot available";
     title.textContent = `yt-dlp ${version.latest} is available`;
     detail.textContent = `You have ${version.installed}. Update it if YouTube links stop playing or look worse than they should.`;
-    action.textContent = "Release Notes";
+    action.textContent = "Release notes";
     action.onclick = openYtDlpRelease;
     action.classList.remove("hidden");
     if (version.updateCommand) {
@@ -4763,7 +4776,7 @@ document.addEventListener("contextmenu", (event) => {
       menuButton("Cut", async () => { closePopovers(); if (await copyText(originalValue.slice(start, end), "Copied") && control.value === originalValue) { control.setRangeText("", start, end, "start"); control.dispatchEvent(new Event("input", { bubbles: true })); } }, { disabled: !selected || !writable }),
       menuButton("Copy", () => { closePopovers(); copyText(originalValue.slice(start, end), "Copied"); }, { disabled: !selected }),
       menuButton("Paste", () => { closePopovers(); pasteIntoControl(control, start, end, originalValue); }, { disabled: !writable }),
-      menuButton("Select All", () => { control.focus(); control.select(); closePopovers(); })
+      menuButton("Select all", () => { control.focus(); control.select(); closePopovers(); })
     ]);
     return;
   }
