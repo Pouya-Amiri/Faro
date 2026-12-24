@@ -2811,6 +2811,12 @@ async function appendToPlaylist(additions, edit, play = false) {
 
 // Adds files and folders' media. Paths picked in a dialog pass the edit
 // taken before it opened.
+// Why files or links cannot be added right now, or "" when they can.
+function addingBlocked() {
+  if (!snapshot || canControl()) return "";
+  return hasControlRole() ? "You can add media once you're back in the room" : "Only the host and moderators can add to this room's queue";
+}
+
 async function addMediaPaths(paths, { playImmediately = false, edit = queueEdit() } = {}) {
   if (!snapshot || !canControl() || !paths?.length || edit.epoch !== roomEpoch) return;
   try {
@@ -2828,7 +2834,8 @@ async function addMediaPaths(paths, { playImmediately = false, edit = queueEdit(
   } catch (error) { showError(error); }
 }
 
-// Files opened with Faro from a file manager wait until there is a room.
+// Files opened with Faro from a file manager, or dropped on the connection
+// screen, wait until there is a room.
 let pendingLaunchPaths = [];
 async function collectLaunchPaths() {
   if (!hasBackend) return;
@@ -2840,13 +2847,13 @@ function addPendingLaunchPaths() {
   if (!pendingLaunchPaths.length) return;
   if (!snapshot) {
     const what = pendingLaunchPaths.length === 1 ? basename(pendingLaunchPaths[0]) : `${pendingLaunchPaths.length} files`;
-    showToast(`Join or host a room to add ${what} to the queue`);
+    showToast(`${what} will be added once you join or host a room`);
     return;
   }
   const paths = pendingLaunchPaths;
   pendingLaunchPaths = [];
-  if (!canControl()) {
-    showToast("Only moderators can add to this room's queue", "error");
+  if (addingBlocked()) {
+    showToast(addingBlocked(), "error");
     return;
   }
   void addMediaPaths(paths);
@@ -4748,7 +4755,12 @@ document.addEventListener("contextmenu", (event) => {
 // External file drops from Wails and browser drop
 document.addEventListener("dragenter", (event) => {
   if (event.dataTransfer?.types?.includes("Files")) {
-    dragDepth++;
+    if (!dragDepth++) {
+      const blocked = addingBlocked();
+      $("drop-title").textContent = blocked ? "Can't add files" : "Drop files or folders";
+      $("drop-hint").textContent = blocked || (snapshot ? "They're added to the shared queue. Drop one file on the player bar to play it now."
+        : "They're added to the queue once you join or host a room.");
+    }
     document.body.classList.add("drag-active");
   }
 });
@@ -4764,11 +4776,13 @@ document.addEventListener("drop", async (event) => {
   if (draggedPlaylistIndex >= 0) return;
   const paths = [...(event.dataTransfer?.files || [])].map((file) => file.path).filter(Boolean);
   if (paths.length) {
-    await addMediaPaths(paths, { playImmediately: Boolean(event.target.closest("#now-playing-drop")) });
+    addDroppedPaths(paths, Boolean(event.target.closest("#now-playing-drop")));
     return;
   }
   const value = event.dataTransfer?.getData("text/uri-list") || event.dataTransfer?.getData("text/plain") || "";
-  if (/^https?:\/\//i.test(value.trim()) && snapshot && canControl()) {
+  if (/^https?:\/\//i.test(value.trim())) {
+    if (!snapshot) { showToast("Join or host a room before adding a link", "error"); return; }
+    if (addingBlocked()) { showToast(addingBlocked(), "error"); return; }
     const edit = queueEdit();
     try {
       const source = value.trim(), info = await queueableYouTubeInfo(source);
@@ -4777,10 +4791,21 @@ document.addEventListener("drop", async (event) => {
   }
 });
 
+// A drop always has a visible outcome: added, kept for the next room, or a
+// message that says why not.
+function addDroppedPaths(paths, playImmediately) {
+  if (!paths.length) return;
+  if (!snapshot) {
+    pendingLaunchPaths = [...new Set([...pendingLaunchPaths, ...paths])];
+    addPendingLaunchPaths();
+  } else if (addingBlocked()) showToast(addingBlocked(), "error");
+  else void addMediaPaths(paths, { playImmediately });
+}
+
 function receiveFileDrop(paths, target) {
   dragDepth = 0;
   document.body.classList.remove("drag-active");
-  addMediaPaths(paths || [], { playImmediately: target?.id === "now-playing-drop" });
+  addDroppedPaths(paths || [], target?.id === "now-playing-drop");
 }
 
 // Availability and streaming support change with the playlist or the

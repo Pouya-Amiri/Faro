@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=54" />
-    <link rel="stylesheet" href="/desktop.css?v=23" />
+    <link rel="stylesheet" href="/styles.css?v=55" />
+    <link rel="stylesheet" href="/desktop.css?v=24" />
   </head>
   <body>
     <script>
@@ -52,7 +52,7 @@
       </header>
 
       <!-- 1. Connection Hub / Launcher Screen -->
-      <section id="connect-view" class="view connect-view">
+      <section id="connect-view" class="view connect-view" data-file-drop-target>
         <div class="connect-shell">
           <!-- Launcher Sidebar Rail -->
           <aside class="connect-sidebar">
@@ -246,7 +246,7 @@
       </section>
 
       <!-- 2. Active Session Workspace View -->
-      <section id="room-view" class="view room-view hidden">
+      <section id="room-view" class="view room-view hidden" data-file-drop-target>
         <!-- Top App Command Bar -->
         <header class="app-command-bar">
           <div class="command-bar-left">
@@ -1210,11 +1210,11 @@
         <div class="drop-box-icon">
           <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <strong>Drop media file or folder</strong>
-        <small>Adds items to the shared queue or opens immediately</small>
+        <strong id="drop-title">Drop files or folders</strong>
+        <small id="drop-hint"></small>
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=49"></script>
+    <script type="module" src="/app.js?v=50"></script>
   </body>
 </html>
