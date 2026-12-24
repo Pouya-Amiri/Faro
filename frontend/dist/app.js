@@ -1939,7 +1939,7 @@ function menuHeading(text) {
 // Opens a menu of items under button, as its dropdown.
 function showMenuBelow(button, items) {
   const rect = button.getBoundingClientRect();
-  showContextMenu({ target: button, clientX: rect.left, clientY: rect.bottom + 4 }, items);
+  showContextMenu({ target: button, opener: button, clientX: rect.left, clientY: rect.bottom + 4 }, items);
 }
 
 function capitalize(value) { return value ? value[0].toUpperCase() + value.slice(1) : ""; }
@@ -2169,7 +2169,7 @@ function renderPlaylist() {
       const rect = moreButton.getBoundingClientRect();
       const current = snapshot?.playlist?.items?.findIndex((entry) => entry.id === item.id) ?? -1;
       if (current < 0) return;
-      showContextMenu({ clientX: rect.left, clientY: rect.bottom + 4 }, queueItemMenu(snapshot.playlist.items[current], current));
+      showContextMenu({ opener: moreButton, clientX: rect.left, clientY: rect.bottom + 4 }, queueItemMenu(snapshot.playlist.items[current], current));
     }, false, "More actions");
     moreButton.setAttribute("aria-haspopup", "menu");
     hover.append(moreButton);
@@ -2466,7 +2466,7 @@ function actionButton(label, action, disabled = false, title = "") {
 
 async function showYouTubeQualityMenu(button, source) {
   const rect = button.getBoundingClientRect();
-  const anchor = { clientX: rect.left, clientY: rect.bottom + 4 };
+  const anchor = { opener: button, clientX: rect.left, clientY: rect.bottom + 4 };
   showContextMenu(anchor, [menuButton("Loading qualities…", () => {}, { disabled: true })]);
   let info;
   try { info = await youtubeInfo(source); }
@@ -2833,6 +2833,8 @@ function switchConnectMode(mode) {
   $("host-tab").classList.toggle("active", !join);
   $("join-tab").setAttribute("aria-selected", String(join));
   $("host-tab").setAttribute("aria-selected", String(!join));
+  $("join-tab").tabIndex = join ? 0 : -1;
+  $("host-tab").tabIndex = join ? -1 : 0;
   $("join-form").classList.toggle("hidden", !join);
   $("host-form").classList.toggle("hidden", join);
 }
@@ -2991,20 +2993,46 @@ function togglePopover(popover, anchor) {
   if (!opening) return;
   popover.classList.remove("hidden");
   positionPopover(popover, anchor);
-}
-function closePopovers() {
-  document.querySelectorAll(".popover, .popover-menu").forEach((node) => node.classList.add("hidden"));
+  focusPopover(popover, anchor);
 }
 
-function menuButton(label, action, { checked = false, disabled = false, danger = false, hint = "" } = {}) {
+// An open menu holds the focus and gives it back to what opened it. Opened
+// from the keyboard it starts on its chosen or first item; opened with the
+// pointer it highlights nothing until an arrow key is pressed.
+let popoverOpener = null;
+let usingKeyboard = false;
+document.addEventListener("keydown", () => { usingKeyboard = true; }, true);
+document.addEventListener("pointerdown", () => { usingKeyboard = false; }, true);
+function focusPopover(popover, opener) {
+  popoverOpener = opener;
+  if (opener?.hasAttribute?.("aria-haspopup")) opener.setAttribute("aria-expanded", "true");
+  popover.tabIndex = -1;
+  const items = [...popover.querySelectorAll(".popover-btn:not(:disabled)")].filter((item) => item.offsetParent);
+  const first = items.find((item) => item.getAttribute("aria-checked") === "true") || items[0];
+  (usingKeyboard && first || popover).focus({ preventScroll: !usingKeyboard });
+}
+function closePopovers() {
+  const open = [...document.querySelectorAll(".popover:not(.hidden), .popover-menu:not(.hidden)")];
+  if (!open.length) return;
+  const held = open.some((node) => node.contains(document.activeElement));
+  open.forEach((node) => node.classList.add("hidden"));
+  const opener = popoverOpener;
+  popoverOpener = null;
+  if (opener?.hasAttribute?.("aria-haspopup")) opener.setAttribute("aria-expanded", "false");
+  if (held && opener?.isConnected) opener.focus({ preventScroll: true });
+}
+
+function menuButton(label, action, { checked, disabled = false, danger = false, hint = "" } = {}) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = `popover-btn ${danger ? "danger-item" : ""}`;
   button.disabled = disabled;
-  button.setAttribute("role", checked ? "menuitemradio" : "menuitem");
-  if (checked) button.setAttribute("aria-checked", "true");
+  // Passing checked, true or false, makes the item one of a set of choices.
+  button.setAttribute("role", checked === undefined ? "menuitem" : "menuitemradio");
+  if (checked !== undefined) button.setAttribute("aria-checked", String(Boolean(checked)));
   const mark = document.createElement("span");
   mark.className = "menu-check";
+  mark.setAttribute("aria-hidden", "true");
   mark.textContent = checked ? "✓" : "";
   const text = document.createElement("span");
   text.className = "menu-label";
@@ -3051,6 +3079,14 @@ function enhanceSelect(select) {
   trigger.type = "button";
   trigger.className = "custom-select-trigger";
   trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", "false");
+  // The button stands in for the select: one Tab stop, one name, and a click
+  // on the field's label lands on it.
+  const label = document.querySelector(`label[for="${select.id}"]`);
+  const name = select.getAttribute("aria-label") || label?.firstChild?.textContent.trim() || "";
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
+  select.addEventListener("focus", () => trigger.focus());
   trigger.innerHTML = '<span class="custom-select-label"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>';
   wrapper.append(trigger);
   const menu = document.createElement("div");
@@ -3062,6 +3098,7 @@ function enhanceSelect(select) {
   const sync = () => {
     const option = select.options[select.selectedIndex] || select.options[0];
     trigger.querySelector(".custom-select-label").textContent = option?.textContent || "Select";
+    trigger.setAttribute("aria-label", [name, option?.textContent].filter(Boolean).join(": "));
     trigger.disabled = select.disabled;
     trigger.title = select.title || option?.textContent || "";
   };
@@ -3086,6 +3123,11 @@ function enhanceSelect(select) {
     event.stopPropagation();
     rebuild();
     togglePopover(menu, trigger);
+  };
+  trigger.onkeydown = (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    trigger.click();
   };
   select._syncCustomSelect = sync;
   sync();
@@ -3230,6 +3272,13 @@ window.addEventListener("focus", () => document.body.classList.remove("window-in
 // Connection forms wiring
 $("join-tab").onclick = () => switchConnectMode("join");
 $("host-tab").onclick = () => switchConnectMode("host");
+$("join-tab").onkeydown = $("host-tab").onkeydown = (event) => {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const mode = event.key === "Home" || event.key !== "End" && event.currentTarget.id === "host-tab" ? "join" : "host";
+  switchConnectMode(mode);
+  $(`${mode}-tab`).focus();
+};
 // A connection attempt can take a while (a relayed peer, an unreachable
 // server), so the form offers Cancel until it finishes.
 let connectAttempt = null;
@@ -3786,6 +3835,8 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
+  // Tab leaves the menu, continuing from the control that opened it.
+  if (event.key === "Tab") { closePopovers(); return; }
   // Arrow keys, Home and End move through the open menu, as native menus do.
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   const menu = [...document.querySelectorAll(".popover-menu:not(.hidden), #context-menu:not(.hidden)")].pop();
@@ -3848,7 +3899,11 @@ function showSettingsPage(tab) {
   settingsSearch.value = "";
   settingsResults.classList.add("hidden");
   settingsResults.replaceChildren();
-  for (const button of settingsTabs) button.classList.toggle("active", button === tab);
+  for (const button of settingsTabs) {
+    button.classList.toggle("active", button === tab);
+    if (button === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
   for (const page of settingsPages) page.classList.toggle("hidden", page.dataset.page !== tab.dataset.settings);
   settingsResults.parentElement.scrollTop = 0;
   if (tab.dataset.settings === "legal") loadLegalInfo();
@@ -4656,13 +4711,15 @@ function showContextMenu(event, items) {
   const menu = $("context-menu");
   const container = event.target?.closest?.("dialog[open]") || document.body;
   if (menu.parentElement !== container) container.append(menu);
-  menu.replaceChildren(...items);
   closePopovers();
+  const opener = event.opener || document.activeElement;
+  menu.replaceChildren(...items);
   menu.classList.remove("hidden");
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
   menu.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, event.clientX))}px`;
   menu.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, event.clientY))}px`;
+  focusPopover(menu, opener);
 }
 
 async function pasteIntoControl(control, start, end, originalValue) {

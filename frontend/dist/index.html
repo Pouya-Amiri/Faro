@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=62" />
-    <link rel="stylesheet" href="/desktop.css?v=31" />
+    <link rel="stylesheet" href="/styles.css?v=63" />
+    <link rel="stylesheet" href="/desktop.css?v=32" />
   </head>
   <body>
     <script>
@@ -66,11 +66,11 @@
             <div class="sidebar-nav-section">
               <span class="sidebar-section-label">Connection</span>
               <div class="mode-segmented-control" role="tablist" aria-label="Connection mode">
-                <button id="join-tab" class="mode-btn active" role="tab" aria-selected="true" type="button">
+                <button id="join-tab" class="mode-btn active" role="tab" aria-selected="true" aria-controls="join-form" type="button">
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   <span>Join room</span>
                 </button>
-                <button id="host-tab" class="mode-btn" role="tab" aria-selected="false" type="button">
+                <button id="host-tab" class="mode-btn" role="tab" aria-selected="false" aria-controls="host-form" tabindex="-1" type="button">
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="11" cy="8" r="1" fill="currentColor"/></svg>
                   <span>Host room</span>
                 </button>
@@ -107,7 +107,7 @@
           <!-- Launcher Main Configuration Panel -->
           <div class="connect-main-panel">
             <!-- Join Room Form -->
-            <form id="join-form" class="connect-form">
+            <form id="join-form" class="connect-form" role="tabpanel" aria-labelledby="join-tab">
               <div class="form-header">
                 <h2>Join room</h2>
                 <p>Enter an invite and choose the player Faro should control.</p>
@@ -164,7 +164,7 @@
             </form>
 
             <!-- Host Room Form -->
-            <form id="host-form" class="connect-form hidden">
+            <form id="host-form" class="connect-form hidden" role="tabpanel" aria-labelledby="host-tab">
               <div class="form-header">
                 <h2>Host room</h2>
                 <p>Create a room, copy the invite, and send it to your friends.</p>
@@ -255,7 +255,7 @@
             <span class="command-separator" aria-hidden="true"></span>
 
             <div class="session-pill" role="group" aria-label="Connection and room exit options">
-              <button id="connection-btn" class="session-pill-btn session-pill-status" type="button" aria-haspopup="menu" aria-label="Connection info and server stats" title="Server info and stats">
+              <button id="connection-btn" class="session-pill-btn session-pill-status" type="button" aria-haspopup="dialog" aria-label="Connection info and server stats" title="Server info and stats">
                 <span id="connection-state" class="connection-status connected">
                   <svg class="icon connection-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12.5 11 15l4.5-6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
                   <span class="status-text">Connected</span>
@@ -546,7 +546,7 @@
           </button>
         </div>
 
-        <div id="server-stats-menu" class="popover-menu server-stats-popover hidden" role="menu" aria-label="Server statistics">
+        <div id="server-stats-menu" class="popover-menu server-stats-popover hidden" role="dialog" aria-label="Server info">
           <div class="stats-popover-header">
             <span class="stats-popover-badge">Server &amp; Session</span>
             <span id="stats-status-pill" class="stats-status-pill connected">Connected</span>
@@ -574,7 +574,7 @@
             </div>
           </div>
           <hr class="popover-divider" />
-          <button id="stats-open-session" class="popover-btn" type="button" role="menuitem">
+          <button id="stats-open-session" class="popover-btn" type="button">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6A6 6 0 0 0 8 2Zm0 3v3l2 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Session Settings…</span>
           </button>
@@ -691,7 +691,7 @@
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h3m4 0h9M12 4v6h4V4ZM7 14v6h4v-6Z"/></svg>
                 <span>General</span>
               </button>
-              <button type="button" class="pref-nav-btn active" data-settings="appearance">
+              <button type="button" class="pref-nav-btn active" aria-current="page" data-settings="appearance">
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12a6 6 0 0 0 0-12Z" fill="currentColor"/></svg>
                 <span>Appearance</span>
               </button>
@@ -1216,6 +1216,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=57"></script>
+    <script type="module" src="/app.js?v=58"></script>
   </body>
 </html>

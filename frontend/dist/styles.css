@@ -1087,6 +1087,7 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 #position:hover::-moz-range-thumb, #position:focus-visible::-moz-range-thumb { transform: scale(1.14); box-shadow: 0 2px 9px var(--shade-3); }
 
 /* Menus and in-app dialogs */
+.popover-menu:focus { outline: none; }
 .popover-menu { min-width: 246px; padding: 6px; border: .5px solid var(--line-strong); border-radius: 11px; background: color-mix(in srgb, var(--panel-raised), transparent 4%); }
 .popover-btn { min-height: 36px; gap: 10px; padding: 0 10px; border-radius: 7px; font-size: var(--fs-md); }
 .popover-btn:hover:not(:disabled) { background: var(--accent-fill); color: var(--accent-text); }
