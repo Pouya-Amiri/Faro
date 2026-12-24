@@ -3674,6 +3674,10 @@ document.addEventListener("keydown", (event) => {
 }, true);
 function openPreferences() {
   if (!$("settings-dialog").open) hydrateSettingsPlayer();
+  // The session page is about the current room.
+  const session = document.querySelector('[data-settings="session"]');
+  session.classList.toggle("hidden", !snapshot);
+  if (!snapshot && session.classList.contains("active")) document.querySelector('[data-settings="general"]').click();
   renderShortcuts();
   renderConnectionInfo();
   void refreshTrayStatus();
@@ -3681,6 +3685,7 @@ function openPreferences() {
   if (!$("settings-dialog").open) $("settings-dialog").showModal();
 }
 $("open-settings").onclick = openPreferences;
+$("welcome-settings").onclick = openPreferences;
 $("settings-dialog").addEventListener("click", (event) => { if (event.target === $("settings-dialog")) $("settings-dialog").close(); });
 const settingsSearch = $("settings-search");
 const settingsResults = $("settings-results");
@@ -3740,6 +3745,7 @@ settingsSearch.oninput = () => {
   for (const page of settingsPages) {
     page.classList.add("hidden");
     const tab = settingsTabs.find(button => button.dataset.settings === page.dataset.page);
+    if (tab.classList.contains("hidden")) continue;
     const category = tab.textContent.trim();
     const seen = new Set();
     for (const node of page.querySelectorAll("h3, .form-label, .checkbox-content strong, dt, [data-theme-option], .btn, .session-info-list span")) {
@@ -3935,7 +3941,7 @@ async function showYouTubePreferences() {
   youtubeBrowsersLoad = null;
   youtubeAccountLoad = null;
   await loadYouTubeAccount();
-  void refreshYtDlpVersion();
+  void refreshYouTubeSupport();
   if (youtubeAccountEnabled() && youtubeAccountState.key !== youtubeAccountKey()) void checkYouTubeAccount();
 }
 
@@ -4725,6 +4731,7 @@ document.addEventListener("contextmenu", (event) => {
         pasteIntoControl(input, 0, input.value.length, input.value);
       })),
       menuButton("Switch theme", act(cycleTheme)),
+      menuButton("Preferences…", act(openPreferences), { hint: "Ctrl+," }),
       ...windowItems()
     ]);
     return;
@@ -4869,12 +4876,17 @@ document.addEventListener("keydown", (event) => {
     else if (!streamDrawer.classList.contains("hidden")) $("close-stream-drawer").click();
     return;
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && snapshot &&
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" &&
       !document.querySelector("dialog[open]:not(#settings-dialog)") && !openPopover()) {
     event.preventDefault();
     if (!$("settings-dialog").open) openPreferences();
     settingsSearch.focus();
     settingsSearch.select();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === "," && !document.querySelector("dialog[open]") && !openPopover()) {
+    event.preventDefault();
+    openPreferences();
     return;
   }
   // Playback shortcuts belong to the room view, not to an open dialog or menu,
@@ -4886,7 +4898,6 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "ArrowLeft" && canControl()) { event.preventDefault(); $("back-ten").click(); }
   if (event.key === "ArrowRight" && canControl()) { event.preventDefault(); $("forward-ten").click(); }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o" && canControl()) { event.preventDefault(); chooseFiles(); }
-  if ((event.ctrlKey || event.metaKey) && event.key === ",") { event.preventDefault(); openPreferences(); }
   if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === ">" || event.key === "<")) { event.preventDefault(); stepPlaybackRate(event.key === ">" ? 1 : -1); }
 });
 
