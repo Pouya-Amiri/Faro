@@ -1747,7 +1747,7 @@ function renderParticipants(referenceMedia) {
     if (person.id !== snapshot.selfId) {
       let hue = 0;
       for (const char of person.id) hue = (hue * 31 + char.charCodeAt(0) * 137) % 360;
-      avatar.style.setProperty("--avatar-ink", `light-dark(hsl(${hue} 58% 32%), hsl(${hue} 78% 79%))`);
+      avatar.style.setProperty("--avatar-ink", `light-dark(hsl(${hue} 60% 26%), hsl(${hue} 78% 79%))`);
     }
     avatar.textContent = String.fromCodePoint(person.name.codePointAt(0) ?? 63).toUpperCase();
 
