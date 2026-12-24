@@ -193,9 +193,10 @@ func (s *Service) closePlayerAtEnd(mediaPlayer player.Player) {
 	s.log("player: closed at the end of the media")
 }
 
-// pastTheEnd reports whether the room, at position now, is at or after the end
-// of media that the player holds on its last frame: there is nothing to follow
-// there.
+// pastTheEnd reports whether the player is at the last frame and the room, at
+// position now, is there or beyond: there is nothing to follow then. Ended
+// alone can miss it, since asking a held player to play may clear it.
 func pastTheEnd(state player.State, position float64) bool {
-	return state.Ended && state.DurationSeconds > 0 && position >= state.DurationSeconds-1
+	return state.DurationSeconds > 0 && position >= state.DurationSeconds-1 &&
+		(state.Ended || state.PositionSeconds >= state.DurationSeconds-.25)
 }

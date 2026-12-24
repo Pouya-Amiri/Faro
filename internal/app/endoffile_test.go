@@ -162,3 +162,21 @@ func TestTheRunningClockIsNotFollowedPastTheLastFrame(t *testing.T) {
 		t.Fatalf("sync is reported as %+v, want idle", status)
 	}
 }
+
+func TestPastTheEnd(t *testing.T) {
+	for name, test := range map[string]struct {
+		state player.State
+		room  float64
+		want  bool
+	}{
+		"held on the last frame":           {player.State{DurationSeconds: 120, PositionSeconds: 120, Paused: true, Ended: true}, 130, true},
+		"asked to play on the last frame":  {player.State{DurationSeconds: 120, PositionSeconds: 119.96}, 130, true},
+		"behind while the room is at end":  {player.State{DurationSeconds: 120, PositionSeconds: 60}, 130, false},
+		"the room went back":               {player.State{DurationSeconds: 120, PositionSeconds: 120, Paused: true, Ended: true}, 30, false},
+		"nothing known about the duration": {player.State{PositionSeconds: 60}, 130, false},
+	} {
+		if got := pastTheEnd(test.state, test.room); got != test.want {
+			t.Errorf("%s: got %v, want %v", name, got, test.want)
+		}
+	}
+}
