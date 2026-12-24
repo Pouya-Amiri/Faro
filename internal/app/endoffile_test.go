@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,5 +111,54 @@ func TestTheEndPauseIsNotTheUsersPause(t *testing.T) {
 	paused.Paused = true
 	if endPause(early, paused) {
 		t.Fatal("a pause in the middle was taken for the end")
+	}
+}
+
+// The room's clock runs on after the last queue item, while the player waits
+// on its last frame. The position the room recorded is from when it started.
+func TestTheRunningClockIsNotFollowedPastTheLastFrame(t *testing.T) {
+	var mu sync.Mutex
+	var status SyncStatus
+	s, current := liveRoom(t, func(event Event) {
+		if event.Sync != nil {
+			mu.Lock()
+			status = *event.Sync
+			mu.Unlock()
+		}
+	})
+	if err := s.SetEndOfFile(EndNext); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPlaylist([]PlaylistInput{{URL: "https://example.test/one.mp4", Label: "one"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := s.Snapshot()
+	if err := s.PlayPlaylistItem(0, snapshot.Playlist.Items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the item did not start", func() bool {
+		snapshot, _ := s.Snapshot()
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.selectedItem != "" && !s.openingMedia && !snapshot.Playback.Paused
+	})
+	if err := s.Seek(118.8); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	mediaPlayer := current()
+	mediaPlayer.mu.Lock()
+	mediaPlayer.state.PositionSeconds, mediaPlayer.state.Paused, mediaPlayer.state.Ended = 120, true, true
+	state := mediaPlayer.state
+	mediaPlayer.mu.Unlock()
+	mediaPlayer.events <- player.Event{Kind: player.EventEnded, State: state}
+	time.Sleep(2200 * time.Millisecond)
+	if state, _ := mediaPlayer.State(context.Background()); !state.Paused || state.PositionSeconds != 120 {
+		t.Fatalf("the player was moved off its last frame: %+v", state)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if status.State != "idle" {
+		t.Fatalf("sync is reported as %+v, want idle", status)
 	}
 }

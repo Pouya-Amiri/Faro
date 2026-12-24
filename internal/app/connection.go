@@ -309,9 +309,10 @@ func (s *Service) applyRemote(ctx context.Context, playback protocol.Playback, f
 		if err == nil && s.unobservedLocalChange(state) {
 			return nil
 		}
-		if err == nil && pastTheEnd(state, playback) {
+		if err == nil && client != nil && pastTheEnd(state, playback.PositionAt(client.ServerNow())) {
 			// The player waits on the last frame; there is nothing past it
-			// to follow.
+			// to follow, though the room's clock runs on.
+			controller.Rest()
 			return nil
 		}
 	}

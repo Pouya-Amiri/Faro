@@ -63,6 +63,14 @@ func (c *Controller) Status() Status {
 	return c.status
 }
 
+// Rest forgets the last check: there is nothing to follow at the moment, so
+// its drift would only be misleading.
+func (c *Controller) Rest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.status = Status{}
+}
+
 func New(mediaPlayer player.Player, sender PlaybackSender, serverNow func() time.Time) *Controller {
 	if serverNow == nil {
 		serverNow = time.Now
