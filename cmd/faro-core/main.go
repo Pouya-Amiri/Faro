@@ -14,6 +14,7 @@ import (
 
 	"github.com/Pouya-Amiri/Faro/internal/app"
 	"github.com/Pouya-Amiri/Faro/internal/identity"
+	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
 type request struct {
@@ -34,11 +35,7 @@ func (r request) run(s *app.Service) error {
 	case "chat":
 		return s.SendChat(r.Text)
 	case "add":
-		inputs := make([]app.PlaylistInput, len(r.Sources))
-		for i, source := range r.Sources {
-			inputs[i].Source = source
-		}
-		_, err := s.AppendPlaylist(inputs, false)
+		_, err := s.AppendPlaylist(playlistInputs(s, r.Sources), false)
 		return err
 	case "spin":
 		return s.SpinPlaylistWheel()
@@ -59,6 +56,33 @@ func (r request) run(s *app.Service) error {
 	default:
 		return r.tool(s)
 	}
+}
+
+// quickInfoLookups is how many YouTube links are named at once, so a long
+// playlist does not send YouTube a burst of requests.
+const quickInfoLookups = 8
+
+// playlistInputs names YouTube links before they are queued, as Faro's own
+// window does, so the room sees a video's title rather than its address.
+func playlistInputs(s *app.Service, sources []string) []app.PlaylistInput {
+	inputs := make([]app.PlaylistInput, len(sources))
+	slots := make(chan struct{}, quickInfoLookups)
+	var wg sync.WaitGroup
+	for i, source := range sources {
+		inputs[i].Source = source
+		if !youtube.IsURL(source) {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if info, err := s.YouTubeQuickInfo(source); err == nil {
+				inputs[i].Label, inputs[i].Channel = info.Title, info.Channel
+			}
+		})
+	}
+	wg.Wait()
+	return inputs
 }
 
 func connect(s *app.Service, r request) (string, error) {
