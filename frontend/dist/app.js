@@ -1921,7 +1921,7 @@ function renderPlaylist() {
   const playbackState = !loaded ? "selected" : snapshot.playback.paused ? "paused" : "playing";
   const playbackLabel = { selected: "Selected", paused: "Paused", playing: "Playing" }[playbackState];
   const key = JSON.stringify([
-    items, selected, allowed, availability, streamingAvailable, streamState,
+    items, selected, allowed, availability, streamingAvailable, preferences.autoOffer !== false, streamState,
     snapshot.selfId, snapshot.streamOffers || [], preferences.youtubeQualities || {}, youtubeSupport.problem, substitutes,
     // Progress changes in place so a download cannot steal focus from a row.
     youtubePlaying, youtubeMaxHeight(), Object.entries(precache).map(([id, cache]) => [id, cache.state, cache.error]),
@@ -1993,15 +1993,33 @@ function renderPlaylist() {
     }[friend.state] : needsFile ? "Choose your matching copy to play it" : "";
     const itemOwnOffer = item.media?.fingerprint && ownOffer?.media?.fingerprint === item.media.fingerprint ? ownOffer : null;
     const substitute = substitutes[item.id];
+    let offerShare = false;
     if (itemOwnOffer) {
       detail = itemOwnOffer.viewerCount ? `Sharing · ${itemOwnOffer.viewerCount} watching` : "Sharing with the room";
       tone = "accent";
       detailTitle = "Sharing your copy with the room";
     } else if (local && !item.url && item.media?.fingerprint && reports && others.length && !substitute) {
       const missing = others.filter(person => !person.files.has(item.media.fingerprint)).map(person => person.name);
-      detail = missing.length ? missingCopiesLabel(missing) : "Everyone has it";
-      tone = missing.length ? "warning" : "";
-      detailTitle = missing.length ? `No matching copy reported by ${missing.join(", ")}` : "Everyone has a matching copy";
+      const sharer = missing.length ? friendCopy(item.media) : null;
+      // Faro shares the playing file by itself, so a file still waiting its
+      // turn needs nothing from anyone. The playing one does when it is not
+      // being shared, for example after sharing was stopped.
+      const willStream = !isCurrent && streamingAvailable && preferences.autoOffer !== false && item.media.fingerprint.startsWith("file-v1:");
+      if (!missing.length) {
+        detail = "Everyone has it";
+        detailTitle = "Everyone has a matching copy";
+      } else if (sharer?.state === "sharing") {
+        detail = `${sharer.name} is sharing it`;
+        detailTitle = `Streams from ${sharer.name} to ${missing.join(", ")}`;
+      } else if (willStream) {
+        detail = `Will stream to ${missing.length > 2 ? `${missing.length} people` : missing.join(" and ")}`;
+        detailTitle = `${missing.join(", ")} ${missing.length === 1 ? "doesn't" : "don't"} have this file. Your copy streams to them when it plays.`;
+      } else {
+        detail = missingCopiesLabel(missing);
+        tone = "warning";
+        offerShare = streamingAvailable && !ownOffer;
+        detailTitle = `No matching copy reported by ${missing.join(", ")}`;
+      }
     }
     if (substitute) {
       const timing = substituteTimingLabel(substitute.timing);
@@ -2081,7 +2099,7 @@ function renderPlaylist() {
     if (itemOwnOffer) {
       actions.append(fixButton("Stop sharing", "stop", () => invoke("StopOfferingStream").then(() => showToast("File sharing stopped")),
         `Stop sharing · ${itemOwnOffer.viewerCount} viewer${itemOwnOffer.viewerCount === 1 ? "" : "s"}`));
-    } else if (local && !item.url && streamingAvailable && friendsMissing(item.media) && !ownOffer) {
+    } else if (offerShare) {
       actions.append(fixButton("Share", "share", () => invoke("OfferPlaylistStream", item.id).then(() => showToast("Sharing started; friends without the file will connect automatically")).catch(showError),
         "Automatically stream your copy to friends who need it"));
     } else if (needsFile && !item.url && item.media) {
@@ -4460,6 +4478,7 @@ $("chat-overlay-enabled").onchange = (event) => {
 };
 $("auto-offer-enabled").onchange = (event) => {
   savePreferences({ autoOffer: event.target.checked });
+  renderPlaylist();
   if (snapshot) invoke("SetAutoOfferEnabled", event.target.checked).catch(showError);
 };
 const systemThemeQuery = matchMedia("(prefers-color-scheme: dark)");
