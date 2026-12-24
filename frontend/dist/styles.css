@@ -498,6 +498,17 @@ svg { display: block; flex: 0 0 auto; }
 .connection-status.reconnecting::before { background: var(--warning); }
 .connection-status.disconnected::before { background: var(--danger); }
 
+.connection-banner {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--warning), transparent 60%);
+  background: color-mix(in srgb, var(--warning) 14%, var(--panel));
+  font-size: var(--fs-md);
+}
+.connection-banner.failed { border-color: color-mix(in srgb, var(--danger), transparent 55%); background: color-mix(in srgb, var(--danger) 14%, var(--panel)); }
+.connection-banner-copy { min-width: 0; flex: 1; }
+.connection-banner-copy strong { margin-right: 6px; font-weight: 600; }
+.connection-banner-copy span { color: var(--text-dim); }
+
 /* Main split view */
 .workspace-grid {
   min-height: 0; flex: 1; display: grid; 

@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=52" />
-    <link rel="stylesheet" href="/desktop.css?v=21" />
+    <link rel="stylesheet" href="/styles.css?v=53" />
+    <link rel="stylesheet" href="/desktop.css?v=22" />
   </head>
   <body>
     <script>
@@ -282,6 +282,15 @@
 
           </div>
         </header>
+
+        <!-- Shown while the room's server is out of reach -->
+        <div id="connection-banner" class="connection-banner hidden">
+          <div role="status" class="connection-banner-copy">
+            <strong id="connection-banner-title"></strong>
+            <span id="connection-banner-detail"></span>
+          </div>
+          <button id="connection-banner-leave" class="btn btn-secondary btn-sm" type="button">Leave room</button>
+        </div>
 
         <!-- Main Multi-Pane Workspace -->
         <div class="workspace-grid">
@@ -1202,6 +1211,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=47"></script>
+    <script type="module" src="/app.js?v=48"></script>
   </body>
 </html>

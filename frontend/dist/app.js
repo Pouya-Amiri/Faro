@@ -438,7 +438,10 @@ function parseArguments(value) {
 function basename(path) { return String(path).split(/[\\/]/).filter(Boolean).pop() || path; }
 function isYouTubeURL(source) { return /^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.)?youtube-nocookie\.com)(?:[\/?#:]|$)/i.test(String(source || "").trim()); }
 function self() { return snapshot?.participants?.find((person) => person.id === snapshot.selfId); }
-function canControl() { const me = self(); return snapshot?.room?.mode === "collaborative" || me?.role === "owner" || me?.role === "moderator"; }
+// Nothing can be controlled while the room's server is out of reach.
+function connected() { return connectionState === "connected"; }
+function hasControlRole() { const me = self(); return snapshot?.room?.mode === "collaborative" || me?.role === "owner" || me?.role === "moderator"; }
+function canControl() { return connected() && hasControlRole(); }
 
 function normalizeSnapshot(value) {
   if (!value) return null;
@@ -1633,7 +1636,10 @@ function ownMediaDiffers() {
 function renderSyncBadge(media = referenceMedia()) {
   const badge = $("sync-state");
   let text = "Waiting for media", tone = "", title = "";
-  if (media && ownMediaDiffers()) {
+  if (!connected()) {
+    text = "Not synced"; tone = "badge-warning";
+    title = "The connection to the room is lost, so your player no longer follows it";
+  } else if (media && ownMediaDiffers()) {
     text = "Different file"; tone = "badge-warning";
     title = "You have a different file loaded than the room, so your player is not synced";
   } else if (media) {
@@ -1711,7 +1717,7 @@ function renderParticipants(referenceMedia) {
   if (!list || !snapshot) return;
   for (const id of ["compact-count", "people-count"]) $(id).textContent = snapshot.participants.length;
   const key = JSON.stringify([
-    snapshot.selfId, me?.role, bansAvailable, Boolean(referenceMedia), referenceMedia?.fingerprint,
+    snapshot.selfId, me?.role, connected(), bansAvailable, Boolean(referenceMedia), referenceMedia?.fingerprint,
     snapshot.participants.map(person => [person.id, person.name, person.role, person.media?.fingerprint, Boolean(person.media)])
   ]);
   if (key === participantsRenderKey && list.childElementCount === snapshot.participants.length) return;
@@ -1813,6 +1819,7 @@ const moreIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circ
 // remove or ban them.
 function participantActions(person) {
   const items = [];
+  if (!connected()) return items;
   if (self()?.role === "owner" && person.role !== "owner" && person.id !== snapshot?.selfId) {
     const setRole = (role) => () => { closePopovers(); invoke("SetRole", person.id, role).catch(showError); };
     items.push(
@@ -1847,7 +1854,7 @@ function renderRoomModeButton() {
 }
 
 function roomModeMenuItems() {
-  const owner = self()?.role === "owner";
+  const owner = connected() && self()?.role === "owner";
   const items = [menuHeading("Who can control playback?")];
   for (const [mode] of playbackModes) {
     const everyone = mode === "collaborative";
@@ -1863,7 +1870,7 @@ function roomModeMenuItems() {
     button.classList.add("permission-choice");
     items.push(button);
   }
-  const bans = canManageBans() ? snapshot.room.bans || [] : [];
+  const bans = connected() && canManageBans() ? snapshot.room.bans || [] : [];
   if (bans.length) {
     items.push(menuSeparator(), menuHeading(`Banned · ${bans.length}`), ...bans.map((ban) => menuButton(`Lift ban on ${ban.name}`, () => {
       closePopovers();
@@ -1894,7 +1901,7 @@ function renderPlaylist() {
   const allowed = canControl(), items = snapshot.playlist.items || [];
   if (!allowed) setMediaDrawer(false);
   if (!items.length) $("empty-hint").textContent = allowed
-    ? "Drop a file or folder here, or choose a source." : "The host or a moderator can add media.";
+    ? "Drop a file or folder here, or choose a source." : hasControlRole() ? "You can add media once you're back in the room." : "The host or a moderator can add media.";
   $("playlist-count").textContent = items.length;
   $("playlist-empty").classList.toggle("hidden", items.length > 0);
   $("undo-playlist").disabled = !allowed || !canUndoPlaylist;
@@ -2696,8 +2703,27 @@ function setConnection(status) {
   element.querySelector(".status-text").textContent = text;
   $("connection-btn")?.setAttribute("aria-label", `${text}; server stats`);
   $("leave-room")?.setAttribute("aria-label", "Room exit options");
-  if (status?.message && connectionState !== "connected") element.title = status.message;
+  element.title = connected() ? "" : status?.message || "";
+  renderConnectionBanner(status?.message);
   renderConnectionInfo();
+  // Controls, the sync badge and menus all follow the connection.
+  render();
+}
+
+// The backend keeps retrying a lost connection and reports "disconnected"
+// only when retrying cannot help, with a message that says why.
+function renderConnectionBanner(message = "") {
+  const failed = connectionState === "disconnected";
+  $("connection-banner").classList.toggle("hidden", !snapshot || connected());
+  $("connection-banner").classList.toggle("failed", failed);
+  // Attempts are counted in the toolbar; repeating them here would have a
+  // screen reader announce every one.
+  const title = failed ? "Disconnected from the room." : "Connection lost. Reconnecting…";
+  const detail = failed ? message || "Leave the room, then join it again." : "Playback is not synced, and room controls are off until you're back.";
+  if ($("connection-banner-title").textContent !== title) $("connection-banner-title").textContent = title;
+  if ($("connection-banner-detail").textContent !== detail) $("connection-banner-detail").textContent = detail;
+  $("chat-form").querySelector("[type=submit]").disabled = !connected();
+  $("chat-message").placeholder = connected() ? "Message the room" : "You can send messages once you're back";
 }
 
 async function enterRoom(request) {
@@ -3221,6 +3247,7 @@ $("settings-leave").onclick = async () => {
   if (await confirmLeaveRoom()) withButtonLoading($("settings-leave"), leaveRoom, "Leaving").catch(showError);
 };
 $("reconnect").onclick = async () => { if (!lastConnectionRequest) return; await withButtonLoading($("reconnect"), async () => { try { await enterRoom(lastConnectionRequest); showToast("Connection restored"); } catch (error) { showError(error); } }, "Reconnecting"); };
+$("connection-banner-leave").onclick = () => { leaveRoomWithConfirmation().catch(showError); };
 $("room-mode").onclick = () => { if (snapshot) showMenuBelow($("room-mode"), roomModeMenuItems()); };
 $("pause").onclick = () => invoke("SetPaused", !snapshot.playback.paused).catch(showError);
 const positionControl = $("position");
