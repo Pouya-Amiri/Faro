@@ -2,11 +2,13 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/Pouya-Amiri/Faro/internal/app"
 	"github.com/Pouya-Amiri/Faro/internal/invite"
+	"github.com/Pouya-Amiri/Faro/internal/youtube"
 )
 
 // A normal Faro host and an attached client exercise the real room protocol
@@ -107,5 +109,44 @@ func TestJoinStandaloneRoom(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("spin did not reach host")
+	}
+}
+
+// Videos are added in order, without holding up whoever asks for them.
+func TestAddsRunInOrderBesideOtherCommands(t *testing.T) {
+	release := make(chan struct{})
+	added := make(chan string, 3)
+	add := startAdds(t.Context(), func(r request) error {
+		inputs := playlistInputs(r.Sources, func(string) (youtube.QuickInfo, error) {
+			<-release
+			return youtube.QuickInfo{Title: "Named"}, nil
+		})
+		if len(inputs) != 1 || inputs[0].Label != "Named" {
+			t.Errorf("inputs %+v", inputs)
+		}
+		added <- r.ID
+		return nil
+	}, func(error) {})
+	started := time.Now()
+	for _, id := range []string{"a", "b", "c"} {
+		if !add(request{Op: "add", ID: id, Sources: []string{"https://www.youtube.com/watch?v=aqz-KE-bpKQ"}}) {
+			t.Fatal("add refused")
+		}
+	}
+	if time.Since(started) > time.Second || len(added) != 0 {
+		t.Fatal("adding waited for the lookups")
+	}
+	close(release)
+	var order []string
+	for range 3 {
+		select {
+		case id := <-added:
+			order = append(order, id)
+		case <-time.After(5 * time.Second):
+			t.Fatal("videos were not added")
+		}
+	}
+	if !slices.Equal(order, []string{"a", "b", "c"}) {
+		t.Fatalf("order %v", order)
 	}
 }

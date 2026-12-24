@@ -35,8 +35,7 @@ func (r request) run(s *app.Service) error {
 	case "chat":
 		return s.SendChat(r.Text)
 	case "add":
-		_, err := s.AppendPlaylist(playlistInputs(s, r.Sources), false)
-		return err
+		return r.add(s, s.YouTubeQuickInfo)
 	case "spin":
 		return s.SpinPlaylistWheel()
 	case "play":
@@ -58,13 +57,47 @@ func (r request) run(s *app.Service) error {
 	}
 }
 
+// quickInfo looks up a YouTube link's title and channel.
+type quickInfo func(source string) (youtube.QuickInfo, error)
+
+func (r request) add(s *app.Service, lookup quickInfo) error {
+	_, err := s.AppendPlaylist(playlistInputs(r.Sources, lookup), false)
+	return err
+}
+
+// startAdds queues videos one request after another, so they keep the order
+// they were added in, but beside the other commands: naming YouTube links can
+// take seconds, and chat and playback must not wait for it. It reports false
+// when too many adds are waiting already.
+func startAdds(ctx context.Context, add func(request) error, done func(error)) func(request) bool {
+	adds := make(chan request, 32)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case r := <-adds:
+				done(add(r))
+			}
+		}
+	}()
+	return func(r request) bool {
+		select {
+		case adds <- r:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
 // quickInfoLookups is how many YouTube links are named at once, so a long
 // playlist does not send YouTube a burst of requests.
 const quickInfoLookups = 8
 
 // playlistInputs names YouTube links before they are queued, as Faro's own
 // window does, so the room sees a video's title rather than its address.
-func playlistInputs(s *app.Service, sources []string) []app.PlaylistInput {
+func playlistInputs(sources []string, lookup quickInfo) []app.PlaylistInput {
 	inputs := make([]app.PlaylistInput, len(sources))
 	slots := make(chan struct{}, quickInfoLookups)
 	var wg sync.WaitGroup
@@ -76,7 +109,7 @@ func playlistInputs(s *app.Service, sources []string) []app.PlaylistInput {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			if info, err := s.YouTubeQuickInfo(source); err == nil {
+			if info, err := lookup(source); err == nil {
 				inputs[i].Label, inputs[i].Channel = info.Title, info.Channel
 			}
 		})
@@ -186,6 +219,19 @@ func main() {
 		}
 		send(map[string]string{"invite": invite})
 	}
+	requestRefresh := func() {
+		select {
+		case refresh <- struct{}{}:
+		default:
+		}
+	}
+	add := startAdds(ctx, func(r request) error { return r.run(s) }, func(err error) {
+		if err != nil {
+			send(map[string]string{"warning": err.Error()})
+			return
+		}
+		requestRefresh()
+	})
 	for {
 		select {
 		case <-ctx.Done():
@@ -199,6 +245,12 @@ func main() {
 				go r.background(s, send)
 				continue
 			}
+			if r.Op == "add" {
+				if !add(r) {
+					send(map[string]string{"warning": "still adding the earlier videos; try again in a moment"})
+				}
+				continue
+			}
 			if err := r.run(s); err != nil {
 				send(map[string]string{"warning": err.Error()})
 			} else {
@@ -209,10 +261,7 @@ func main() {
 					send(map[string]any{"qualityId": r.ID, "height": r.Index})
 				}
 				if r.Op != "chat" {
-					select {
-					case refresh <- struct{}{}:
-					default:
-					}
+					requestRefresh()
 				}
 			}
 		}
