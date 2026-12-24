@@ -2631,12 +2631,12 @@ async function loadPlaylistFromFile() {
     if (snapshot.playlist.items.length) {
       const answer = await askChoice("Load queue",
         `Add the ${count} to the end of the queue, or replace the ${snapshot.playlist.items.length} already in it?`,
-        { acceptLabel: "Add to End", cancelLabel: "Replace Queue", danger: false });
+        { acceptLabel: "Add to end", danger: false, alternate: { label: "Replace queue", danger: true } });
       if (answer === "accept") {
         if (await appendToPlaylist(inputs, edit) !== null) showToast(`Added ${count} to the queue`);
         return;
       }
-      if (answer !== "cancel" || edit.epoch !== roomEpoch) return;
+      if (answer !== "alternate" || edit.epoch !== roomEpoch) return;
     }
     await replacePlaylist(inputs, edit);
     showToast(`Loaded ${count}`);
@@ -2994,12 +2994,13 @@ function askConfirmation(title, message, acceptLabel = "Continue", { remember = 
 }
 
 // askChoice shows the shared question dialog and resolves with "accept",
-// "cancel", "tray" for the first-close choice, or "" on dismissal.
-function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Cancel", remember = false, rememberLabel = "Don't ask again", danger = true, tray = false } = {}) {
+// "cancel", "alternate" for a second way to go ahead, or "" on dismissal.
+// Cancel has the focus, so it must never do anything but cancel.
+function askChoice(title, message, { acceptLabel = "Continue", cancelLabel = "Cancel", remember = false, rememberLabel = "Don't ask again", danger = true, alternate = null } = {}) {
   const dialog = $("confirm-dialog");
-  // Never treat dismissal as a secondary action (e.g. replacing the queue).
   if (dialog.open) return Promise.resolve("");
-  $("confirm-tray").classList.toggle("hidden", !tray);
+  $("confirm-alternate").textContent = alternate?.label || "";
+  $("confirm-alternate").className = `btn ${!alternate ? "hidden" : alternate.danger ? "btn-danger" : "btn-primary"}`;
   $("confirm-remember").checked = false;
   $("confirm-remember-row").classList.toggle("hidden", !remember);
   $("confirm-remember-label").textContent = rememberLabel;
@@ -4888,12 +4889,12 @@ void collectLaunchInvite(); });
       : snapshot ? "Quitting takes you out of this room." : "Quitting stops Faro.";
     const answer = await askChoice("Close Faro?",
       `Keep Faro in the tray to continue running in the background. ${consequence}`,
-      { acceptLabel: hosting ? "End room and quit" : "Quit Faro", tray: true,
+      { acceptLabel: hosting ? "End room and quit" : "Quit Faro", alternate: { label: "Keep in tray" },
         remember: true, rememberLabel: "Remember my window close choice" });
-    if (answer !== "accept" && answer !== "tray") return cancelWindowClose();
+    if (answer !== "accept" && answer !== "alternate") return cancelWindowClose();
     const remember = $("confirm-remember").checked;
     if (answer === "accept") await pauseBeforeQuit();
-    invoke("CloseWindow", answer === "tray", remember).then(refreshTrayStatus).catch(showError);
+    invoke("CloseWindow", answer === "alternate", remember).then(refreshTrayStatus).catch(showError);
   });
   wails.Events.On("faro:confirm-quit", async (event) => {
     const hosting = Boolean(event.data?.hosting);
