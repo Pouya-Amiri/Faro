@@ -1461,10 +1461,11 @@ function wheelCandidate(wheel, rotation) {
   return items[Math.floor(normalized / arc) % items.length];
 }
 
-// The context is unlocked by the first gesture, but it only runs while the
-// wheel makes sound. A running context keeps an audio stream open to the
-// sound server, and one left open between spins is the likeliest source of
-// stray wheel sounds heard long after a spin with WebKitGTK on GNOME.
+// The context is unlocked by the first gesture (on Linux it is created with
+// the wheel), but it only runs while the wheel makes sound. A running context
+// keeps an audio stream open to the sound server, and one left open between
+// spins is the likeliest source of stray wheel sounds heard long after a spin
+// with WebKitGTK on GNOME.
 function ensureWheelAudio() {
   if (preferences.wheelSound === false) {
     suspendWheelAudio();
@@ -1638,7 +1639,8 @@ function showWheel(wheel, serverNowUnixMs = Date.now()) {
 }
 
 function openWheelWindow() {
-  ensureWheelAudio();
+  // After the wheel has painted: creating the audio context can take a while.
+  requestAnimationFrame(() => setTimeout(ensureWheelAudio));
   const dialog = $("wheel-dialog");
   if (!dialog.open) dialog.showModal();
   dismissedWheelID = null;
@@ -3545,8 +3547,16 @@ $("wheel-spin-again").onclick = async () => {
   ensureWheelAudio();
   await withButtonLoading($("wheel-spin-again"), () => invoke("SpinPlaylistWheel"), "Spinning").catch(showError);
 };
-for (const eventName of ["pointerdown", "keydown", "click"]) {
-  document.addEventListener(eventName, () => ensureWheelAudio(), { once: true, capture: true });
+// A page may only make sound after a gesture, so the first one unlocks the
+// wheel for spins somebody else starts. Not on Linux: creating the context
+// loads GStreamer on the page's thread, and the first time after a boot that
+// rescans its plugins, which froze the window for over a second on the first
+// click. WebKitGTK also counts events sent by the backend as gestures, so
+// there the context can wait until the wheel is shown.
+if (document.body.dataset.platform !== "linux") {
+  for (const eventName of ["pointerdown", "keydown", "click"]) {
+    document.addEventListener(eventName, () => ensureWheelAudio(), { once: true, capture: true });
+  }
 }
 
 // Chat and library wiring
