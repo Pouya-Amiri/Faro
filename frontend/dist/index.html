@@ -25,8 +25,8 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=66" />
-    <link rel="stylesheet" href="/desktop.css?v=35" />
+    <link rel="stylesheet" href="/styles.css?v=67" />
+    <link rel="stylesheet" href="/desktop.css?v=36" />
   </head>
   <body>
     <script>
@@ -783,19 +783,18 @@
                     <small>Leaving or quitting disconnects everyone in it.</small>
                   </span>
                 </label>
-                <label id="close-to-tray-row" class="checkbox-row hidden" for="close-to-tray">
-                  <input id="close-to-tray" class="form-checkbox" type="checkbox" />
-                  <span class="checkbox-content">
-                    <strong>Keep running in the tray</strong>
-                    <small id="close-to-tray-hint">Closing the window keeps rooms, hosting and shared files running. Quit from the tray icon.</small>
-                  </span>
-                </label>
-
                 <label id="confirm-quit-row" class="checkbox-row hidden" for="confirm-quit">
                   <input id="confirm-quit" class="form-checkbox" type="checkbox" checked />
                   <span class="checkbox-content">
                     <strong>Ask before quitting in someone else's room</strong>
                     <small>Quitting takes you out of the room; it carries on without you.</small>
+                  </span>
+                </label>
+                <label id="close-to-tray-row" class="checkbox-row hidden" for="close-to-tray">
+                  <input id="close-to-tray" class="form-checkbox" type="checkbox" />
+                  <span class="checkbox-content">
+                    <strong>Keep running in the tray</strong>
+                    <small id="close-to-tray-hint">Closing the window keeps rooms, hosting and shared files running. Quit from the tray icon.</small>
                   </span>
                 </label>
 
@@ -1201,6 +1200,6 @@
       </div>
     </div>
 
-    <script type="module" src="/app.js?v=61"></script>
+    <script type="module" src="/app.js?v=62"></script>
   </body>
 </html>
