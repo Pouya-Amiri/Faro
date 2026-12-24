@@ -184,7 +184,9 @@ func (c *trayController) requestQuit() {
 
 // needsConfirmation reports whether quitting now would leave a room, in which
 // case the page finishes the quit through Desktop.Quit: it asks first, in the
-// shown window, unless the user turned that question off. Either way the page
+// shown window, unless the user turned that question off. The page keeps the
+// choice for a room hosted here itself, so then it always gets to decide.
+// Either way the page
 // gets to pause playback for the room on the way out. A second request within
 // quitConfirmWindow does not wait for the page again.
 func (c *trayController) needsConfirmation() bool {
@@ -199,11 +201,12 @@ func (c *trayController) needsConfirmation() bool {
 	if repeated {
 		return false
 	}
-	ask := !loadWindowSettings().SkipQuitConfirm
+	hosting := service.ServerStatus().Running
+	ask := hosting || !loadWindowSettings().SkipQuitConfirm
 	if ask {
 		c.showWindow()
 	}
-	c.app.Event.Emit("faro:confirm-quit", map[string]bool{"hosting": service.ServerStatus().Running, "ask": ask})
+	c.app.Event.Emit("faro:confirm-quit", map[string]bool{"hosting": hosting, "ask": ask})
 	return true
 }
 

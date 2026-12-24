@@ -690,7 +690,7 @@ svg { display: block; flex: 0 0 auto; }
 .preferences-grid { min-height: 0; flex: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr); }
 .preferences-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); background: var(--panel-alt); }
 .pref-nav-btn { width: 100%; display: flex; align-items: center; gap: 9px; padding: 0 9px; border: 1px solid transparent; background: transparent; color: var(--text-dim); text-align: left; }
-.update-notice-preferences { margin-top: auto; padding: 7px; border-radius: 8px; }
+.pref-nav-dot { width: 7px; height: 7px; flex: 0 0 7px; margin-left: auto; border-radius: 50%; background: var(--accent); }
 .pref-nav-legal { margin-top: 0; }
 .pref-nav-btn:hover { background: var(--hover); color: var(--text); }
 .pref-nav-btn.active { background: var(--selected); border-color: var(--selected-edge); color: var(--text); font-weight: 600; }

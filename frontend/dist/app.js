@@ -4380,6 +4380,7 @@ function renderUpdateNotices() {
     notice.querySelector("[data-update-meter]").style.width = status.phase === "downloading" ? `${updatePercent(status)}%` : status.phase === "idle" ? "0%" : "100%";
     notice.setAttribute("aria-label", busy ? `Updating Faro: ${updateProgressText(status)}` : `Faro ${version} is available. Show the update.`);
   });
+  $("updates-dot").classList.toggle("hidden", !visible);
   const pill = $("update-pill");
   pill.classList.toggle("hidden", !visible);
   pill.classList.toggle("busy", busy);

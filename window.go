@@ -231,7 +231,7 @@ type windowSettings struct {
 	// CloseChoiceMade records that the user chose what closing the window
 	// does, so Faro stops asking.
 	CloseChoiceMade bool `json:"closeChoiceMade,omitempty"`
-	// SkipQuitConfirm quits from a room without asking first.
+	// SkipQuitConfirm quits from someone else's room without asking first.
 	SkipQuitConfirm bool `json:"skipQuitConfirm,omitempty"`
 }
 
