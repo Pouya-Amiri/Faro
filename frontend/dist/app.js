@@ -1490,7 +1490,7 @@ function animateWheel(wheel) {
       lastWheelTick = tick;
     }
     const candidate = wheelCandidate(wheel, wheelRotation);
-    if (candidate) $("wheel-candidate").textContent = candidate.label;
+    if (candidate) $("wheel-candidate").textContent = displayTitle(candidate.label);
     if (progress < 1) wheelAnimation = requestAnimationFrame(frame);
   };
   frame();
@@ -1554,7 +1554,7 @@ function showWheel(wheel, serverNowUnixMs = Date.now()) {
     drawWheel(wheel, wheelRotation, wheel.winner);
     $("wheel-status").textContent = "Selected for the room";
     dialog.classList.add("has-winner");
-    $("wheel-candidate").textContent = wheel.items?.[wheel.winner]?.label || "Queue item selected";
+    $("wheel-candidate").textContent = displayTitle(wheel.items?.[wheel.winner]?.label) || "Queue item selected";
     $("wheel-spin-again").disabled = !canControl();
     if (wasSpinning && dialog.open && !document.hidden && dismissedWheelID !== wheel.id) playWheelResult();
     if (!settled && dialog.open) startWheelCountdown();
