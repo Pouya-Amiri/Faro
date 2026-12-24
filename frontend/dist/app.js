@@ -984,7 +984,7 @@ function render() {
   if (live) for (const id of ["back-ten", "forward-ten"]) setDisabled(id, true);
 
   const title = media?.title || "No media loaded";
-  $("media-title").textContent = title;
+  $("media-title").textContent = displayTitle(title);
   $("media-title").title = title;
   renderMediaKind(media);
   renderStreamCache();
@@ -1128,17 +1128,30 @@ function mixWheelColor(hex, target, amount) {
 // Queue labels are often release file names. The wheel shows the part that
 // tells them apart ("Show Name S01E02"); the result line keeps the full name.
 function wheelLabelText(label) {
+  const text = displayTitle(label);
+  return text.match(/^(.*?\bS\d{1,2} ?E\d{1,3})\b/i)?.[1] || text;
+}
+
+// A file name as a title: no extension, no dots for spaces, nothing from the
+// release tag on. Titles that already read as text only lose the extension.
+function displayTitle(label) {
   let text = String(label || "").trim();
-  if (/\s/.test(text)) return text;
-  text = text.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[._]+/g, " ").trim();
-  const episode = text.match(/^(.*?\bS\d{1,2} ?E\d{1,3})\b/i);
-  if (episode) return episode[1];
+  if (text.includes("://")) return text;
+  const bare = text.replace(/\.(?:mkv|mp4|m4v|webm|avi|mov|wmv|flv|mpe?g|m2?ts|ts|ogv|ogm|3gp|vob|mp3|flac|m4a|aac|ogg|opus|wav|wma)$/i, "");
+  if (/\s/.test(text)) return bare || text;
+  text = bare.replace(/[._]+/g, " ").trim() || text;
   const tag = text.search(/ (?:2160p|1440p|1080p|720p|576p|480p|4k|uhd|hdr|x26[45]|h ?26[45]|hevc|av1|web(?:-?dl|rip)?|blu-?ray|bdrip|brrip|dvdrip|remux)\b/i);
   return tag > 0 ? text.slice(0, tag) : text;
 }
 
 // Labels of one series all start the same; the wheel drops the words every
 // label shares when each keeps something of its own ("S01E02").
+// Two files can come down to the same title; then both keep their full names.
+function queueTitles(items) {
+  const titles = items.map((item) => displayTitle(item.label));
+  return titles.map((title, index) => titles.some((other, at) => at !== index && other === title) ? items[index].label : title);
+}
+
 function wheelLabelTexts(items) {
   const texts = items.map((item, index) => wheelLabelText(item.label) || `Item ${index + 1}`);
   if (texts.length < 2) return texts;
@@ -1948,6 +1961,7 @@ function renderPlaylist() {
   const others = snapshot.participants.filter(person => person.id !== snapshot.selfId)
     .map(person => ({ name: person.name, files: new Set(person.availableMedia) }));
   const ownOffer = snapshot.streamOffers?.find(offer => offer.providerId === snapshot.selfId);
+  const titles = queueTitles(items);
   list.replaceChildren(...items.map(queueRow));
 
   function queueRow(item, index) {
@@ -1965,7 +1979,7 @@ function renderPlaylist() {
     const label = document.createElement("span");
     label.className = "queue-title";
     label.id = `queue-title-${index}`;
-    label.textContent = item.label;
+    label.textContent = titles[index];
     const length = item.media?.live ? "Live" : item.media?.durationSeconds ? formatTime(item.media.durationSeconds) : "";
     const size = !item.url && item.media?.sizeBytes > 0 ? formatBytes(item.media.sizeBytes) : "";
     label.title = [item.label, [length, size].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
@@ -4710,7 +4724,7 @@ document.addEventListener("contextmenu", (event) => {
   if (event.target.closest("#now-playing-drop") && snapshot) {
     const allowed = canControl(), media = referenceMedia(), paused = snapshot.playback.paused;
     const rate = Number(snapshot.playback.rate || 1), skip = Number(preferences.skipSeconds || 10);
-    const title = $("media-title").textContent, source = selectedSourceURL();
+    const title = $("media-title").title, source = selectedSourceURL();
     const speedAllowed = allowed && rateRange.supported;
     open([
       ...copySelection,

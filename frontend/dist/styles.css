@@ -1089,6 +1089,8 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 
 @media (max-width: 1160px) {
   .now-playing-panel { grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr); }
+  .open-player-btn { width: 32px; padding: 0; }
+  .open-player-btn span { display: none; }
   .command-bar-right .btn span { display: none; }
 }
 
