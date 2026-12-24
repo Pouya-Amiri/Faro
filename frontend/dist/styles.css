@@ -2011,7 +2011,9 @@ body.compact .queue-meta-col { padding-block: 3px; gap: 1px; }
 .theme-options button::before {
   content: ""; display: block; margin-bottom: 6px; height: 44px; border-radius: 8px;
   border: 1px solid var(--line-strong);
-  background: linear-gradient(var(--sample), var(--sample)) 8px 29px / 40% 6px no-repeat, var(--surface);
+  /* The surface is drawn from the border's edge: from the padding's, a
+     gradient starts over under the translucent border. */
+  background: linear-gradient(var(--sample), var(--sample)) 8px 29px / 40% 6px no-repeat padding-box, var(--surface) border-box;
 }
 .theme-options [aria-pressed="true"]::before { outline: 2px solid var(--accent); outline-offset: 1px; }
 [data-theme-option="midnight"] { --surface: #121824; --sample: #e5a93c; }
@@ -2019,7 +2021,7 @@ body.compact .queue-meta-col { padding-block: 3px; gap: 1px; }
 [data-theme-option="pine"] { --surface: #171d19; --sample: #c6a15b; }
 [data-theme-option="light"] { --surface: #fcfbf9; --sample: #4d699b; }
 [data-theme-option="sage"] { --surface: #ecf1e6; --sample: #ba5220; }
-[data-theme-option="system"] { --surface: linear-gradient(120deg, #1f1f21 50%, #fcfbf9 50%); --sample: transparent; }
+[data-theme-option="system"] { --surface: linear-gradient(60deg, #1f1f21 calc(50% - .5px), #fcfbf9 calc(50% + .5px)); --sample: #0a84ff; }
 #shortcut-list { margin: 0; }
 #shortcut-list div { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); }
 #shortcut-list kbd { font: inherit; white-space: nowrap; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--field); padding: 3px 7px; }
