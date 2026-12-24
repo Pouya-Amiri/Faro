@@ -1724,6 +1724,15 @@ function formatBytes(bytes) {
 // the focused control and any open role menu, so lists are rebuilt only when
 // what they display has changed.
 let participantsRenderKey = "";
+// A person keeps one color in People and in chat, whoever enters or leaves.
+// Your own avatar takes the theme's accent.
+function tintAvatar(avatar, id) {
+  if (!id || id === snapshot?.selfId) return;
+  let hue = 0;
+  for (const char of id) hue = (hue * 31 + char.charCodeAt(0) * 137) % 360;
+  avatar.style.setProperty("--avatar-ink", `light-dark(hsl(${hue} 60% 26%), hsl(${hue} 78% 79%))`);
+}
+
 function renderParticipants(referenceMedia) {
   const me = self();
   const list = $("participants");
@@ -1743,12 +1752,7 @@ function renderParticipants(referenceMedia) {
 
     const avatar = document.createElement("span");
     avatar.className = "avatar-badge";
-    // Keep a person's color stable as others enter and leave.
-    if (person.id !== snapshot.selfId) {
-      let hue = 0;
-      for (const char of person.id) hue = (hue * 31 + char.charCodeAt(0) * 137) % 360;
-      avatar.style.setProperty("--avatar-ink", `light-dark(hsl(${hue} 60% 26%), hsl(${hue} 78% 79%))`);
-    }
+    tintAvatar(avatar, person.id);
     avatar.textContent = String.fromCodePoint(person.name.codePointAt(0) ?? 63).toUpperCase();
 
     const details = document.createElement("div");
@@ -2782,6 +2786,7 @@ async function enterRoom(request) {
   hosted = status;
   setConnection({ state: "connected" });
   render();
+  if (!timeline.length) renderChat();
   // Indexing can hash thousands of files. The room is already usable, so keep
   // discovery in the background and refresh availability as results arrive.
   void indexSavedDirectories();
@@ -3515,6 +3520,8 @@ function appendTimeline(entry) {
   chatStream.querySelector(".chat-empty")?.remove();
   chatStream.append(entry.kind === "activity" ? renderActivity(entry) : renderChatMessage(entry));
   while (chatStream.childElementCount > 500) chatStream.firstElementChild.remove();
+  groupChatRow(chatStream.firstElementChild);
+  groupChatRow(chatStream.lastElementChild);
   if (following) chatStream.scrollTop = chatStream.scrollHeight;
   else if (entry.kind === "chat") $("chat-new-messages")?.classList.remove("hidden");
 }
@@ -3579,10 +3586,53 @@ function renderActivity(entry) {
   const text = document.createElement("span");
   text.className = "activity-msg-text";
   text.textContent = activityDescription(activity);
+  text.title = text.textContent;
   const time = document.createElement("time");
   time.className = "activity-msg-time";
   time.textContent = new Date(entry.sentAtUnixMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   row.append(icon, text, time);
+  return row;
+}
+
+// Message text with its web addresses as links, which open in the browser.
+// Built from nodes, never markup: the text comes from other people.
+function linkedText(value) {
+  const text = String(value ?? ""), nodes = [];
+  let end = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    let address = match[0];
+    // Punctuation after an address belongs to the sentence, and so does a
+    // closing bracket the address never opened.
+    for (;;) {
+      const last = address.at(-1);
+      const open = { ")": "(", "]": "[", "}": "{" }[last];
+      if (!/[.,;:!?'…]/.test(last) && !(open && address.split(last).length > address.split(open).length)) break;
+      address = address.slice(0, -1);
+    }
+    if (!URL.canParse?.(address)) continue;
+    const link = document.createElement("a");
+    link.className = "chat-link";
+    link.href = address;
+    link.textContent = address;
+    link.draggable = false;
+    link.onclick = link.onauxclick = (event) => {
+      event.preventDefault();
+      if (event.button !== 2) wails?.Browser?.OpenURL(address).catch(showError);
+    };
+    nodes.push(text.slice(end, match.index), link);
+    end = match.index + address.length;
+  }
+  return [...nodes, text.slice(end)];
+}
+
+// Messages sent close together by one person read as a block: only the first
+// shows who it is from.
+function groupChatRow(row) {
+  const entry = timelineRows.get(row), previous = timelineRows.get(row.previousElementSibling);
+  const sender = (item) => item?.value.message === undefined ? null : item.value.participantId || item.value.participantName;
+  const joined = Boolean(previous) && sender(entry) !== null && sender(entry) === sender(previous) &&
+    Math.abs(entry.sentAtUnixMs - previous.sentAtUnixMs) < 5 * 60 * 1000;
+  row.classList.toggle("chat-continued", joined);
   return row;
 }
 
@@ -3593,7 +3643,9 @@ function renderChatMessage(entry) {
   timelineRows.set(row, entry);
   const avatar = document.createElement("div");
   avatar.className = "chat-msg-avatar";
-  avatar.textContent = (message.participantName || "?").slice(0, 1).toUpperCase();
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = String.fromCodePoint((message.participantName || "?").codePointAt(0)).toUpperCase();
+  tintAvatar(avatar, message.participantId || message.participantName);
   const body = document.createElement("div");
   body.className = "chat-msg-body";
   const head = document.createElement("div");
@@ -3606,7 +3658,7 @@ function renderChatMessage(entry) {
   time.textContent = new Date(entry.sentAtUnixMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const text = document.createElement("p");
   text.className = "chat-msg-text";
-  text.textContent = message.message;
+  text.append(...linkedText(message.message));
   head.append(author, time);
   body.append(head, text);
   row.append(avatar, body);
@@ -3627,6 +3679,7 @@ function renderChat() {
     return;
   }
   chatStream.replaceChildren(...visible.map((entry) => entry.kind === "stream" ? renderStreamChatMessage(entry) : entry.kind === "activity" ? renderActivity(entry) : renderChatMessage(entry)));
+  for (const row of chatStream.children) groupChatRow(row);
   chatStream.scrollTop = chatStream.scrollHeight;
   $("chat-new-messages")?.classList.add("hidden");
 }
@@ -3672,6 +3725,7 @@ function receiveStreamChat(update) {
   const following = chatStream.scrollHeight - chatStream.scrollTop - chatStream.clientHeight < 24;
   chatStream.append(...added.map(renderStreamChatMessage));
   while (chatStream.childElementCount > streamChatLimit) chatStream.firstElementChild.remove();
+  for (const row of chatStream.children) groupChatRow(row);
   if (following) chatStream.scrollTop = chatStream.scrollHeight;
   else if (added.length) $("chat-new-messages")?.classList.remove("hidden");
 }

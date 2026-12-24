@@ -623,6 +623,12 @@ svg { display: block; flex: 0 0 auto; }
 .chat-msg-time, .activity-msg-time { flex-shrink: 0; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* Unbroken runs (links, repeated emoji shortcuts) wrap rather than widen the feed. */
 .chat-msg-text { margin: 2px 0 0; overflow-wrap: anywhere; user-select: text; }
+.chat-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.chat-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 2px; }
+/* Only the first message of a block shows the name; screen readers hear it on
+   every one. */
+.chat-continued .chat-msg-avatar { height: 0; min-height: 0; visibility: hidden; }
+.chat-continued .chat-msg-header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .activity-msg-row { display: grid; align-items: center; color: var(--text-muted); }
 .activity-msg-icon { text-align: center; color: var(--accent); }
 .activity-msg-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -996,7 +1002,7 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 .avatar-badge, .chat-msg-avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: var(--fs-sm); }
 .participant-name { font-size: var(--fs-md); font-weight: 600; }
 .participant-status { font-size: var(--fs-sm); }
-.avatar-badge {
+.avatar-badge, .chat-msg-avatar {
   --ink: var(--avatar-ink, var(--accent-ink));
   color: var(--ink);
   background: color-mix(in srgb, var(--ink) 14%, var(--panel));
@@ -1013,6 +1019,10 @@ html[data-theme="midnight"] .queue-item.active { background: color-mix(in srgb, 
 .chat-feed-stream { padding: 5px 0; }
 .chat-msg-row { gap: 9px; padding: 9px 12px; }
 .chat-msg-avatar { width: 27px; height: 27px; flex-basis: 27px; font-size: var(--fs-xs); }
+.chat-msg-row.chat-continued { padding-top: 0; }
+.chat-msg-row:has(+ .chat-continued) { padding-bottom: 4px; }
+.chat-continued:has(+ .chat-continued) { padding-bottom: 4px; }
+.chat-continued .chat-msg-text { margin-top: 0; }
 .chat-msg-author { font-size: var(--fs-md); }
 .chat-msg-time, .activity-msg-time { font-size: var(--fs-xs); }
 .chat-msg-text { margin-top: 3px; color: var(--text-dim); font-size: var(--fs-md); line-height: 1.42; }
